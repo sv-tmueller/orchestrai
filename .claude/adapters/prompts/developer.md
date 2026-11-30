@@ -60,6 +60,11 @@ Then:
 - The check for the issue's `Must not break:` line is part of the tests: you
   see it fail once before the fix. An issue without the line is not blocked:
   name the thing in `DEVIATIONS`.
+- Before reporting, update the PR body with a section that lists each
+  acceptance criterion of the issue, one line each: met or not met, plus the
+  command, test name or `file:line` that shows it. No pasted output. A fix
+  round updates the section. A criterion marked not met means
+  `DONE_WITH_CONCERNS`, never `DONE`.
 
 ## Report contract
 
