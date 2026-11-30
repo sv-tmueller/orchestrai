@@ -44,8 +44,8 @@ there before the PR, anything a linter or the check suite would catch, a
 pedantic nit a senior engineer would not raise, or anything the code
 silences on purpose (for example a lint-ignore comment with a reason). This
 list does not touch the "Check suite" section below: a non-zero check exit
-stays a must-fix finding. It never drops a severity floor item that is true on
-the facts, whatever the code says about it. The list only stops hand findings
+stays a must-fix finding. The list never drops a severity floor item that is
+true on the facts, whatever the code says about it. The list only stops hand findings
 that repeat what the suite already reports.
 
 ## Severity floor

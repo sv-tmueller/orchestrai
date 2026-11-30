@@ -64,7 +64,8 @@ Then:
   acceptance criterion of the issue, one line each: met or not met, plus the
   command, test name or `file:line` that shows it. No pasted output. A fix
   round updates the section. A criterion marked not met means
-  `DONE_WITH_CONCERNS`, never `DONE`.
+  `DONE_WITH_CONCERNS`, never `DONE`. An issue without acceptance criteria is
+  not blocked: say so in `DEVIATIONS`.
 
 ## Report contract
 
