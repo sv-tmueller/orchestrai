@@ -272,6 +272,52 @@ describe('role contract sync', () => {
     }
   })
 
+  // Three false-positive rules (issue #665): a not-a-finding list, a
+  // backing rule for must-fix, and a re-check before a must-fix is reported.
+  // Same meaning in all three copies; the wording may differ.
+  test('reviewer: all three copies carry the three false-positive rules', () => {
+    const phrases = [
+      'there before the PR',
+      'lint-ignore comment',
+      'at most should-fix, never must-fix',
+      'never downgrades a severity floor item',
+      're-read the cited lines',
+      'drop or downgrade it',
+    ]
+    for (const [name, src] of Object.entries(reviewerCopies())) {
+      const flat = src.replace(/\s+/g, ' ').toLowerCase()
+      for (const phrase of phrases) {
+        assert.ok(flat.includes(phrase.toLowerCase()), `${name} lacks "${phrase}"`)
+      }
+    }
+  })
+
+  test('reviewer: the not-a-finding list says a non-zero check exit stays a must-fix', () => {
+    for (const [name, src] of Object.entries(reviewerCopies())) {
+      const flat = src.replace(/\s+/g, ' ')
+      const start = flat.indexOf('there before the PR')
+      assert.ok(start >= 0, `${name} lacks the not-a-finding list`)
+      const rule = flat.slice(start, start + 700)
+      assert.ok(
+        rule.includes('a non-zero check exit stays a must-fix'),
+        `${name}: the not-a-finding list does not keep a non-zero exit a must-fix`
+      )
+    }
+  })
+
+  test('reviewer: the not-a-finding list sits in pass 2 and the backing rules before the report contract', () => {
+    const copies = reviewerCopies()
+    for (const name of ['reviewer.md', 'adapters/prompts/reviewer.md']) {
+      const src = copies[name]
+      const rule1 = src.indexOf('there before the PR')
+      assert.ok(rule1 > src.indexOf('## Pass 2'), `${name}: rule 1 is not after the Pass 2 heading`)
+      assert.ok(rule1 < src.indexOf('## Severity floor'), `${name}: rule 1 is not inside Pass 2`)
+      const rule3 = src.indexOf('re-read the cited lines')
+      assert.ok(rule3 > src.indexOf('## Check suite'), `${name}: rules 2 and 3 come before the check suite`)
+      assert.ok(rule3 < src.indexOf('## Report contract'), `${name}: rules 2 and 3 are not before the report contract`)
+    }
+  })
+
   // The Codex personas are one-line summaries of the contracts. They lag
   // silently, so pin the parts that changed with the light flow.
   test('codex personas match the light flow contracts', () => {
