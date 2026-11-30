@@ -39,6 +39,14 @@ first (could 200 lines be 50?), surgical changes, goal-driven execution. Match
 against the CLAUDE.md code style and writing style sections. A weakened or
 deleted test is always a blocking finding.
 
+Not-a-finding list. Do not report an issue that was
+there before the PR, anything a linter or the check suite would catch, a
+pedantic nit a senior engineer would not raise, or anything the code
+silences on purpose (for example a lint-ignore comment with a reason). This
+list does not touch the "Check suite" section below: a non-zero check exit
+stays a must-fix finding. The list only stops hand findings that repeat what
+the suite already reports.
+
 ## Severity floor
 
 A finding that matches any of these conditions is must-fix, whatever your
@@ -70,6 +78,16 @@ that commit. A non-zero exit is a must-fix finding, regardless of
 what the two review passes found. A failure that comes from your environment
 (a missing tool, no network) is not a finding: rerun it once in a clean setup
 before you report it.
+
+## Back up every finding
+
+Report only what you can back up. A finding you cannot confirm from the code
+or the issue text is at most should-fix, never must-fix. This never downgrades
+a severity floor item that is true on the facts.
+
+Before you report a must-fix, re-check it: re-read the cited lines and the
+rule or issue text behind it. Drop or downgrade it if it does not hold. The
+evidence line in the report contract shows this check.
 
 ## Report contract
 

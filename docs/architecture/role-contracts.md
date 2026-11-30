@@ -103,6 +103,14 @@ then the principles: simplicity first (could 200 lines be 50?),
 surgical changes, goal-driven execution. A weakened or deleted test is
 always a blocking finding.
 
+Not-a-finding list: the reviewer does not report an issue that was
+there before the PR, anything a linter or the check suite would catch, a
+pedantic nit a senior engineer would not raise, or anything the code
+silences on purpose (for example a lint-ignore comment with a reason). This
+list does not touch the check suite rule below: a non-zero check exit
+stays a must-fix finding. The list only stops hand findings that repeat what
+the suite already reports.
+
 Severity floor: a finding that matches any of these conditions is
 must-fix, whatever the reviewer's overall read of the change. The floor
 sets severity, not truth: a finding that is false on the facts is still
@@ -123,6 +131,15 @@ commit. A non-zero exit is a must-fix finding, regardless of what the two
 review passes found. A failure that comes from the reviewer's environment (a
 missing tool, no network) is not a finding: rerun it once in a clean setup
 before reporting it.
+
+Backing rules: the reviewer reports only what it can back up. A finding it
+cannot confirm from the code or the issue text is at most should-fix, never
+must-fix. This never downgrades a severity floor item that is true on the
+facts.
+
+Before reporting a must-fix, the reviewer re-checks it: re-read the cited
+lines and the rule or issue text behind it. Drop or downgrade it if it does
+not hold. The evidence line in the report contract shows this check.
 
 ### Report contract
 
