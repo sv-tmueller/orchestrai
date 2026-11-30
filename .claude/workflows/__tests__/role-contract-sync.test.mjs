@@ -313,7 +313,7 @@ describe('role contract sync', () => {
       const start = flat.indexOf('there before the PR')
       const rule = flat.slice(start, start + 900)
       assert.ok(
-        rule.includes('never drops a severity floor item that is true on the facts'),
+        rule.includes('The list never drops a severity floor item that is true on the facts'),
         `${name}: the not-a-finding list lacks the severity floor carve-out`
       )
     }
@@ -429,6 +429,7 @@ describe('role contract sync', () => {
       'No pasted output',
       'A fix round updates the section',
       'A criterion marked not met means `DONE_WITH_CONCERNS`, never `DONE`',
+      'An issue without acceptance criteria is not blocked: say so in `DEVIATIONS`',
     ]
     for (const [name, src] of Object.entries(copies)) {
       const flat = src.replace(/\s+/g, ' ')
