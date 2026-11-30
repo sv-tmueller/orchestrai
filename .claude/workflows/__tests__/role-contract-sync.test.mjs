@@ -325,6 +325,30 @@ describe('role contract sync', () => {
     }
   })
 
+  // The issue's Approach names the one thing that must not break. The
+  // developer tests it as part of the suite and sees that check fail once
+  // before the fix; an issue without the line is not blocked.
+  test('developer: all three copies carry the must-not-break rule', () => {
+    const rcSrc = readFileSync(rcPath, 'utf8')
+    const roleIdx = rcSrc.indexOf('## developer\n')
+    const nextIdx = rcSrc.indexOf('\n## ', roleIdx + '## developer\n'.length)
+    const copies = {
+      'role-contracts.md': rcSrc.slice(roleIdx, nextIdx >= 0 ? nextIdx : rcSrc.length),
+      'developer.md': readFileSync(join(agentsDir, 'developer.md'), 'utf8'),
+      'adapters/prompts/developer.md': readFileSync(join(promptsDir, 'developer.md'), 'utf8'),
+    }
+    for (const [name, src] of Object.entries(copies)) {
+      const flat = src.replace(/\s+/g, ' ')
+      assert.ok(flat.includes('`Must not break:` line'), `${name} does not name the Must not break line`)
+      assert.ok(flat.includes('part of the tests'), `${name} does not make the check part of the tests`)
+      assert.ok(flat.includes('see it fail once before the fix'), `${name} lacks the seen-failing rule`)
+      assert.ok(
+        flat.includes('An issue without the line is not blocked: name the thing in `DEVIATIONS`'),
+        `${name} lacks the missing-line rule`
+      )
+    }
+  })
+
   // The architect is on demand only: split proposals and disputes. There is
   // no per-issue SUB_PLAN job.
   test('architect: no copy carries the SUB_PLAN job', () => {

@@ -107,6 +107,34 @@ describe('light flow doc', () => {
   })
 })
 
+describe('must-not-break line in the Approach', () => {
+  const read = (...parts) => readFileSync(join(__dir, '..', '..', ...parts), 'utf8')
+  const files = {
+    'tm-advisor SKILL.md': read('skills', 'tm-advisor', 'SKILL.md'),
+    'tm-advisor SKILL.hermes.md': read('skills', 'tm-advisor', 'SKILL.hermes.md'),
+    'tm-kickoff SKILL.md': read('skills', 'tm-kickoff', 'SKILL.md'),
+    'tm-kickoff SKILL.hermes.md': read('skills', 'tm-kickoff', 'SKILL.hermes.md'),
+    'process-core.md': read('process-core.md'),
+    'light-flow.md': readFileSync(docPath, 'utf8'),
+  }
+
+  for (const [name, src] of Object.entries(files)) {
+    test(`${name} names the Must not break: line`, () => {
+      assert.ok(src.replace(/\s+/g, ' ').includes('Must not break:'))
+    })
+  }
+
+  test('both tm-advisor bindings put it in the Approach template, not under Acceptance criteria', () => {
+    for (const name of ['tm-advisor SKILL.md', 'tm-advisor SKILL.hermes.md']) {
+      const src = files[name]
+      const approach = src.indexOf('## Approach\n<')
+      const criteria = src.indexOf('## Acceptance criteria', approach)
+      const line = src.indexOf('Must not break:', approach)
+      assert.ok(approach >= 0 && line > approach && line < criteria, `${name}: bullet is not inside the Approach template`)
+    }
+  })
+})
+
 describe('claude skills', () => {
   const read = (name) => readFileSync(join(skillsDir, name, 'SKILL.md'), 'utf8')
   const kickoffRaw = read('tm-kickoff')

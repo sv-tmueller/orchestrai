@@ -32,8 +32,10 @@ push through (rationale: docs/team-guide-rationale.md).
 ### Plan in the issue (checkpoint before deep work)
 
 The issue body's `## Approach` section is the plan: a handful of bullets (the
-approach, the files you expect to touch, the order, the verification step). An
-issue without one gets it as an issue comment before work starts. This is cheap
+approach, the files you expect to touch, the order, the verification step, and
+a `Must not break:` bullet: the one thing that, if wrong, makes the change
+useless, plus the command or test that proves it). An issue without a plan gets
+it as an issue comment before work starts. This is cheap
 insurance: if the connection drops or the session hits its limit, the next
 session reads the plan and resumes instead of restarting. For anything sized
 `M` or larger, the plan is also where you confirm the work still fits one

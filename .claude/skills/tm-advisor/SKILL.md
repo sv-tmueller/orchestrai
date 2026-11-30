@@ -92,7 +92,8 @@ Each package issue uses this body:
 
 ## Approach
 <a few bullets: the approach, the files expected to change, the
-verification step>
+verification step, and a `Must not break:` bullet: the one thing that, if
+wrong, makes the change useless, plus the command or test that proves it>
 
 ## Acceptance criteria
 - [ ] ...
