@@ -395,6 +395,35 @@ describe('role contract sync', () => {
     }
   })
 
+  // Before reporting, the developer closes each acceptance criterion with
+  // evidence in the PR body (not in the report). A criterion not met means
+  // DONE_WITH_CONCERNS, so the review gate sends the package to the reviewer.
+  test('developer: all three copies carry the acceptance-criteria evidence rule', () => {
+    const rcSrc = readFileSync(rcPath, 'utf8')
+    const roleIdx = rcSrc.indexOf('## developer\n')
+    const nextIdx = rcSrc.indexOf('\n## ', roleIdx + '## developer\n'.length)
+    const copies = {
+      'role-contracts.md': rcSrc.slice(roleIdx, nextIdx >= 0 ? nextIdx : rcSrc.length),
+      'developer.md': readFileSync(join(agentsDir, 'developer.md'), 'utf8'),
+      'adapters/prompts/developer.md': readFileSync(join(promptsDir, 'developer.md'), 'utf8'),
+    }
+    const phrases = [
+      'update the PR body',
+      'each acceptance criterion of the issue',
+      'met or not met',
+      'the command, test name or `file:line` that shows it',
+      'No pasted output',
+      'A fix round updates the section',
+      'A criterion marked not met means `DONE_WITH_CONCERNS`, never `DONE`',
+    ]
+    for (const [name, src] of Object.entries(copies)) {
+      const flat = src.replace(/\s+/g, ' ')
+      for (const phrase of phrases) {
+        assert.ok(flat.includes(phrase), `${name} lacks "${phrase}"`)
+      }
+    }
+  })
+
   // The architect is on demand only: split proposals and disputes. There is
   // no per-issue SUB_PLAN job.
   test('architect: no copy carries the SUB_PLAN job', () => {
