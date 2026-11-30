@@ -116,8 +116,9 @@ there before the PR, anything a linter or the check suite would catch, a
 pedantic nit a senior engineer would not raise, or anything the code
 silences on purpose (for example a lint-ignore comment with a reason). This
 list does not touch the check suite rule below: a non-zero check exit
-stays a must-fix finding. The list only stops hand findings that repeat what
-the suite already reports.
+stays a must-fix finding. It never drops a severity floor item that is true on
+the facts, whatever the code says about it. The list only stops hand findings
+that repeat what the suite already reports.
 
 Severity floor: a finding that matches any of these conditions is
 must-fix, whatever the reviewer's overall read of the change. The floor

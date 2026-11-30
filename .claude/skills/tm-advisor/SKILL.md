@@ -47,8 +47,8 @@ need exceeds one batch, say what is deferred and why.
 
 Present the batch in chat, per package: title, scope (one paragraph),
 acceptance criteria, size label, the approach (a few bullets: the approach, the
-files expected to change, the verification step), and non-goals. The issue body
-is the plan; no other plan is written. End every proposal with:
+files expected to change, the verification step, the `Must not break:` line), and
+non-goals. The issue body is the plan; no other plan is written. End every proposal with:
 
 ```
 ## Sign-off
