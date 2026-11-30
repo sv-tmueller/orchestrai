@@ -57,6 +57,9 @@ Then:
 - Commits and style per AGENTS.md. Push after each green step.
 - On a fix round, fix exactly the numbered findings you were given. If a
   finding is wrong, say so in your report instead of silently skipping it.
+- The check for the issue's `Must not break:` line is part of the tests: you
+  see it fail once before the fix. An issue without the line is not blocked:
+  name the thing in `DEVIATIONS`.
 
 ## Report contract
 

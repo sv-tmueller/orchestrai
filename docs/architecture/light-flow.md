@@ -29,7 +29,7 @@ The body is the plan. No other plan is written.
 
 ## Approach
 <a few bullets: the approach, the files expected to change, the
-verification step>
+verification step, a `Must not break:` bullet (the one thing, and its check)>
 
 ## Acceptance criteria
 - [ ] ...

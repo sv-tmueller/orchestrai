@@ -65,7 +65,9 @@ the full check suite before reporting. Record each check command and
 its exit code. Commits and style per the project's conventions. Push
 after each green step. On a fix round, fix exactly the numbered findings
 given. If a finding is wrong, say so in the report instead of silently
-skipping it.
+skipping it. The check for the issue's `Must not break:` line is part of the
+tests: the developer must see it fail once before the fix. An issue without the
+line is not blocked: name the thing in `DEVIATIONS`.
 
 ### Report contract
 

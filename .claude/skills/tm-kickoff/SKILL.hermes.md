@@ -135,7 +135,7 @@ Exit codes:
   For `no size label, not guessing a size` that means adding a size label. For
   `no ## Approach section in the issue or its comments` it means adding an
   `## Approach` section to the issue body (the approach, the files expected to
-  change, the verification step): without one the gate parks the issue again.
+  change, the verification step, a `Must not break:` bullet): without one the gate parks the issue again.
 - **`error`**: a failed `gh` or `git` call in that package, or an unexpected
   fault. Nothing was parked and the other packages ran. Report it. Once the
   cause is fixed, a new run picks the package up from where it stopped.

@@ -53,8 +53,8 @@ Then read each issue (`gh issue view <n> --comments`) and check it:
   number.
 - An issue with no `## Approach` section in the body or the comments: you write
   one as an issue comment (a few bullets: the approach, the files expected to
-  change, the verification step). The lead never dispatches a developer with no
-  plan.
+  change, the verification step, a `Must not break:` bullet). The lead never
+  dispatches a developer with no plan.
 
 Run up to 3 packages at once and start the next queued one when one finishes.
 Worktree isolation keeps packages apart. Within a package the steps are serial.
