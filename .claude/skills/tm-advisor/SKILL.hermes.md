@@ -58,8 +58,8 @@ next batch, after the user has merged this one. Say what is deferred and why.
 
 Present the batch in chat, per package: title, scope (one paragraph), the
 approach (a few bullets: the approach, the files expected to change, the
-verification step), acceptance criteria, size label, non-goals. End with this
-block:
+verification step, the `Must not break:` line), acceptance criteria, size label,
+non-goals. End with this block:
 
 ```
 ## Sign-off
