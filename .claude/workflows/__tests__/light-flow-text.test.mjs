@@ -133,6 +133,22 @@ describe('must-not-break line in the Approach', () => {
       assert.ok(approach >= 0 && line > approach && line < criteria, `${name}: bullet is not inside the Approach template`)
     }
   })
+
+  test('both tm-advisor bindings show the line in the approach presented at sign-off', () => {
+    for (const name of ['tm-advisor SKILL.md', 'tm-advisor SKILL.hermes.md']) {
+      const flat = files[name].replace(/\s+/g, ' ')
+      const start = flat.indexOf('Present the batch in chat')
+      const end = flat.indexOf('## Sign-off', start)
+      assert.ok(start >= 0 && end > start, `${name}: sign-off proposal text not found`)
+      assert.ok(flat.slice(start, end).includes('Must not break:'), `${name}: the sign-off proposal omits the Must not break: line`)
+    }
+  })
+
+  test('the hermes kickoff text says a missing Approach section parks the issue, not a missing line', () => {
+    const flat = files['tm-kickoff SKILL.hermes.md'].replace(/\s+/g, ' ')
+    assert.ok(flat.includes('without an Approach section the gate parks the issue again'))
+    assert.ok(!flat.includes('without one the gate parks'))
+  })
 })
 
 describe('claude skills', () => {

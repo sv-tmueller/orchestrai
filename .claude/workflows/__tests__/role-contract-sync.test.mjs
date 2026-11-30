@@ -305,6 +305,20 @@ describe('role contract sync', () => {
     }
   })
 
+  // Rule 1 must not drop a floor item: a skipped test with an in-code reason
+  // is "silenced on purpose" but still hits severity floor item 1.
+  test('reviewer: the not-a-finding list never drops a severity floor item', () => {
+    for (const [name, src] of Object.entries(reviewerCopies())) {
+      const flat = src.replace(/\s+/g, ' ')
+      const start = flat.indexOf('there before the PR')
+      const rule = flat.slice(start, start + 900)
+      assert.ok(
+        rule.includes('never drops a severity floor item that is true on the facts'),
+        `${name}: the not-a-finding list lacks the severity floor carve-out`
+      )
+    }
+  })
+
   test('reviewer: the not-a-finding list sits in pass 2 and the backing rules before the report contract', () => {
     const copies = reviewerCopies()
     for (const name of ['reviewer.md', 'adapters/prompts/reviewer.md']) {
