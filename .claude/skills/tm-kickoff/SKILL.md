@@ -64,7 +64,7 @@ Record the run start for the wave-end token table: `date -u +%Y-%m-%dT%H:%M:%S.0
    number (a resume skips this, see section 3).
 2. Route the developer's report:
    - `DONE` or `DONE_WITH_CONCERNS`: go to the review gate.
-   - `NEEDS_CONTEXT`: answer from the issue and the repo docs, or park it.
+   - `NEEDS_CONTEXT`: answer from the issue or repo docs, else park the package.
    - `BLOCKED`: park the package.
    - The work is bigger than its size label: park the package and say so.
 3. Review gate. Dispatch the `reviewer` when any of these holds:
