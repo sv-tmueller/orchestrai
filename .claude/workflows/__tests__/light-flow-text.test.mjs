@@ -310,8 +310,6 @@ describe('claude skills', () => {
   test('the size:M label no longer promises a sub-plan, in either skill', () => {
     assert.ok(!kickoffRaw.includes('Write a sub-plan first'))
     assert.ok(!advisorRaw.includes('Write a sub-plan first'))
-    assert.ok(kickoffRaw.includes('"size:M"'))
-    assert.ok(advisorRaw.includes('"size:M"'))
   })
 
   test('the reviewer may get only a PR number, so the lead passes the PR and the issue', () => {
@@ -593,5 +591,28 @@ describe('fix round 1 resumes the developer seat (#690)', () => {
     assert.match(kickoff, /`in-progress` and no PR: restart the developer/)
     assert.match(kickoff, /no review comment: run the review gate/)
     assert.match(kickoff, /Rounds used[^.]*`CHANGES_REQUESTED` review comments plus[^.]*cap of 2/)
+  })
+})
+
+describe('the skills leave label creation to repo guard (#695)', () => {
+  const root = join(__dir, '..', '..', '..')
+  const flat = (rel) => readFileSync(join(root, rel), 'utf8').replace(/\s+/g, ' ')
+  const kickoff = flat('.claude/skills/tm-kickoff/SKILL.md')
+  const advisor = flat('.claude/skills/tm-advisor/SKILL.md')
+  const MISSING = /if `gh` reports a missing label, create it with `gh label create <name> --force` and go on/i
+
+  test('neither skill carries the six label create commands', () => {
+    for (const [name, text] of [['kickoff', kickoff], ['advisor', advisor]]) {
+      for (const label of ['size:S', 'size:M', 'size:L', 'size:XL', 'in-progress', 'needs-human']) {
+        assert.ok(!text.includes(`gh label create "${label}"`), `${name} still creates ${label}`)
+      }
+    }
+  })
+
+  test('each skill keeps one missing-label line', () => {
+    for (const [name, text] of [['kickoff', kickoff], ['advisor', advisor]]) {
+      assert.match(text, MISSING, `${name} lacks the missing-label line`)
+      assert.equal(text.split('gh label create').length - 1, 1, `${name} names gh label create once`)
+    }
   })
 })

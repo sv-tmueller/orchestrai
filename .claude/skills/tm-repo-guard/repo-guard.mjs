@@ -160,8 +160,8 @@ const REVIEW_KEYS = [
 ]
 const PATCH_KEYS = ['allow_auto_merge', 'allow_squash_merge']
 
-// The six workflow labels, with the values tm-kickoff and tm-advisor also create. The fence
-// accepts exactly these names, colors and descriptions, nothing else.
+// The six workflow labels that apply creates, so the flow finds them in any repo it can write to.
+// The fence accepts exactly these names, colors and descriptions, nothing else.
 const LABELS = [
   { name: 'size:S', color: 'c2e0c6', description: 'Under 1 hour. One focused change.' },
   { name: 'size:M', color: 'BFD4F2', description: '1 to 3 hours.' },
