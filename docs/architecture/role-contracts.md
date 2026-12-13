@@ -140,6 +140,16 @@ dismissed, with the reason.
 4. A CI job with no `timeout-minutes`, or a workflow with no `concurrency` group carrying `cancel-in-progress: true`.
 5. A change touching the full stack, shipped without e2e.
 
+Re-review: this applies when the dispatch names the previous findings and
+the SHA from the previous `CHECKS` line. Pass 1 gives each listed finding a
+verdict: addressed, or not addressed and still must-fix. Pass 2 reads only
+`git diff <previous sha>..<head>` for new breakage, and the severity floor
+applies to that fix diff. The reviewer does not search outside the fix diff. A
+defect it sees anyway, in the diff or outside it, keeps its real severity with
+the usual evidence line; it is not capped at nit. The check suite rule is
+unchanged: the full check suite on the head, and `CHECKS` starts with the head
+SHA.
+
 The reviewer runs the check suite itself on every dispatch, once, on top
 of the two review passes: no other stage verifies the change. Check out
 the branch and run the full check suite, recording each command and its
@@ -162,6 +172,11 @@ Backing rules: the reviewer reports only what it can back up. A finding it
 cannot confirm from the code or the issue text is at most should-fix, never
 must-fix. This never downgrades a severity floor item that is true on the
 facts.
+
+The PR body's acceptance-criteria section and any rationale in it are claims
+to check, not evidence. Outside severity floor items 1 and 3, which ask only
+whether the PR body gives a reason, a stated rationale never lowers a finding's
+severity.
 
 Before reporting a must-fix, the reviewer re-checks it: re-read the cited
 lines and the rule or issue text behind it. Drop or downgrade it if it does

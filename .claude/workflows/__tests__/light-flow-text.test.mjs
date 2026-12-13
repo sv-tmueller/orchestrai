@@ -494,6 +494,20 @@ describe('docs follow the light flow (#633)', () => {
     assert.ok(kickoff.includes('closingIssuesReferences'))
   })
 
+  // Scoped re-review (issue #682): the lead passes the previous findings and
+  // the SHA the last review tested, and the flow doc names the scope.
+  test('the kickoff skill dispatches a scoped re-review with the findings and the previous tested SHA', () => {
+    const kickoff = flat('.claude/skills/tm-kickoff/SKILL.md')
+    assert.ok(kickoff.includes('scoped re-review'))
+    assert.ok(kickoff.includes('findings the fix round was given'))
+    assert.ok(kickoff.includes('SHA from the previous `CHECKS` line'))
+  })
+
+  test('the flow doc names the scoped re-review: open findings plus the fix diff, full suite', () => {
+    const doc = flat('docs/architecture/light-flow.md')
+    assert.ok(doc.includes('scoped re-review (the open findings plus the fix diff, full suite)'))
+  })
+
   test('the flow doc finds the PR by closing reference too, and counts red-checks rounds', () => {
     const doc = flat('docs/architecture/light-flow.md')
     assert.ok(!doc.includes('<n> in:body'))

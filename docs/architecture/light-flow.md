@@ -59,9 +59,9 @@ once #N merges. Per issue:
    `NOTES`.
 3. Run the review gate (next section).
 4. Reviewer verdict. `APPROVE`: ship. `CHANGES_REQUESTED`: a fresh developer
-   dispatch fixes the must-fix findings, then one re-review. At most 2 fix
-   rounds, then park the package as `needs-human`. A reviewer that hits a
-   usage limit runs once more on Sonnet; its `APPROVE` ships like any other.
+   fixes the must-fix findings, then a scoped re-review (the open findings plus
+   the fix diff, full suite). At most 2 fix rounds, then park as `needs-human`.
+   A reviewer at its usage limit reruns once on Sonnet; its `APPROVE` ships.
 5. Ship: mark the PR ready, queue auto merge where the gate allows it (see
    "Merge gate"), remove `in-progress`. At wave end, first stop the processes
    running in this wave's worktrees (only those under
