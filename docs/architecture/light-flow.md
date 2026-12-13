@@ -64,11 +64,12 @@ once #N merges. Per issue:
    usage limit runs once more on Sonnet; its `APPROVE` ships like any other.
 5. Ship: mark the PR ready, queue auto merge where the gate allows it (see
    "Merge gate"), remove `in-progress`. At wave end, first stop the processes
-   still running in this wave's worktrees (`readlink /proc/<pid>/cwd` on Linux,
-   `lsof -a -d cwd -p <pid>` on macOS), by process id. Never stop a process by
-   name pattern, and leave other sessions' worktrees alone. Then prune finished
-   agent worktrees; a wave worktree still `locked` after the sweep, clean and
-   with its HEAD on origin, is unlocked and removed without force (skill,
+   running in this wave's worktrees (only those under
+   `.claude/worktrees/agent-*`, never the main worktree; `readlink
+   /proc/<pid>/cwd` on Linux, `lsof -a -d cwd -p <pid>` on macOS), by process
+   id, never by name pattern. A wave worktree still `locked` after the sweep is
+   unlocked. Then prune: remove every `.claude/worktrees/agent-*` worktree whose
+   HEAD is on origin and that has no uncommitted changes, without force (skill,
    section 6).
 
 A developer who disputes a finding: on Claude the lead settles it, asking the
