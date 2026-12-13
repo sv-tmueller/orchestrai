@@ -6,7 +6,7 @@ argument-hint: <issue numbers | label:<name>>
 ---
 
 The user typed the command, so this skill is already loaded. Do not call the
-Skill tool for it. Start with step 1.
+Skill tool for it. Start with the first step below.
 
 You are the lead and the message bus. Agents cannot call each other; you route
 each agent's report into the next agent's task. Keep your own context lean:

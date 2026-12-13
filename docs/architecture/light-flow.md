@@ -113,8 +113,8 @@ requires `orchestrai/test` (no tester earns it) or an up to date PR.
   branch is protected (classic protection or a ruleset); on an unprotected
   branch `--auto` merges before CI. Otherwise the PR is marked ready and
   reported as waiting for a human merge.
-- A queued PR whose `mergeStateStatus` is `DIRTY` goes to a developer to merge
-  main and resolve, then the review gate runs again.
+- A queued PR whose `mergeStateStatus` is `DIRTY` goes to a developer dispatch
+  to merge main and resolve, then the review gate runs again.
 
 ## Resume
 
