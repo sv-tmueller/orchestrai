@@ -75,3 +75,11 @@ seat unchanged.
 - `.claude/` changes are template-first: this repo (sv-tmueller/orchestrai)
   is the template. Machinery changes land here and propagate to other repos
   through the plugin, never as one-off forks in consumer repos.
+- A file with a line-cap test (today the kickoff skill, the advisor skill and
+  `.claude/team-guide.md`) is paid for, not squeezed. A change that adds lines
+  to one has a `Pays with:` bullet in its Approach. The bullet names the rule
+  the change deletes, or the text a script replaces. Moving text to a
+  reference file is not payment. Nobody rewords a rule the issue does not name
+  to make room. A seat that cannot fit the change reports `NEEDS_CONTEXT` with
+  the line arithmetic. Raising a cap is the owner's decision. Reasons:
+  `docs/superpowers/specs/2026-12-13-line-cap-payment-design.md`.

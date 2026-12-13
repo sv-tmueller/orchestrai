@@ -2,11 +2,12 @@
  * Pins the split between the two orientation files (issue #429, batch #603).
  *
  * AGENTS.md is the one orientation file for every harness. CLAUDE.md is a thin
- * import of it plus the Claude-only lines. Five checks keep that split honest:
+ * import of it plus the Claude-only lines. Six checks keep that split honest:
  * the imports are there and in order, no section is written twice, AGENTS.md
  * still has the "Useful commands" section the developer, the reviewer and the adapter prompts
- * cite, AGENTS.md stays free of Claude's import syntax, and CLAUDE.md points a
- * reader at AGENTS.md from the paragraph that names "Useful commands".
+ * cite, AGENTS.md stays free of Claude's import syntax, CLAUDE.md points a
+ * reader at AGENTS.md from the paragraph that names "Useful commands", and the
+ * AGENTS.md Guardrails section states the line-cap payment rule (issue #694).
  */
 
 import { test } from 'node:test'
@@ -55,4 +56,22 @@ test('the CLAUDE.md paragraph that names Useful commands also names AGENTS.md', 
   const paragraph = claude.split(/\n\s*\n/).find((p) => p.includes('Useful commands'))
   assert.ok(paragraph, 'no CLAUDE.md paragraph names "Useful commands"')
   assert.ok(paragraph.includes('AGENTS.md'), 'that paragraph does not name AGENTS.md')
+})
+
+test('AGENTS.md Guardrails states the payment rule for a file with a line-cap test', () => {
+  const m = agents.match(/^## Guardrails\n([\s\S]*?)(?=^## |(?![\s\S]))/m)
+  assert.ok(m, 'AGENTS.md has no "## Guardrails" heading')
+  const rule = m[1].replace(/\s+/g, ' ')
+  for (const part of [
+    'line-cap test',
+    '`Pays with:`',
+    'deletes',
+    'script',
+    'does not name',
+    '`NEEDS_CONTEXT`',
+    'line arithmetic',
+    "owner's decision",
+  ]) {
+    assert.ok(rule.includes(part), `the Guardrails rule is missing "${part}"`)
+  }
 })
