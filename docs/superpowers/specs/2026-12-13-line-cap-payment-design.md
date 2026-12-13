@@ -26,9 +26,8 @@ on `light-flow.md`, and records the reasons. No plugin file changes.
 2. **An issue that adds lines to a capped file names its payment.** The team
    may pay only by deleting a named rule or by replacing named text with a
    script. Rewording a rule the issue does not name is not allowed. Raising a
-   cap is the owner's decision alone. Reason: unnamed trims are where the
-   meaning of a rule drifts, and nobody reviews a sentence the issue never
-   mentioned.
+   cap is the owner's decision alone. Reason: in PR #692 such trims
+   changed the meaning of three rules.
 
 3. **Moving text to a reference file is not payment.** Only a script counts.
    Reason: text the lead must still read is the same creep at another address.
@@ -47,14 +46,6 @@ on `light-flow.md`, and records the reasons. No plugin file changes.
 
 7. **The cap keeps counting lines, at `< 200`.** Reason: a byte cap would stop
    more creep but would make every small wording fix name a payment.
-
-## Rule as written
-
-A change that adds lines to a file with a line-cap test has a `Pays with:`
-bullet in its Approach. The bullet names the rule it deletes or the text a
-script replaces. Nobody rewords a rule the issue does not name to make room. A
-seat that cannot fit the change reports `NEEDS_CONTEXT` with the line
-arithmetic. Raising a cap is the owner's decision.
 
 ## Non-goals
 
