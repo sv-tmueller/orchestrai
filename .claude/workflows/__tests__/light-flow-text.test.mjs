@@ -517,3 +517,29 @@ describe('docs follow the light flow (#633)', () => {
     assert.ok(doc.includes('Do not search the body text: it also matches a PR that only mentions the number.'))
   })
 })
+
+// Shared-file queueing (issue #684): packages that share a non-test file do
+// not run at the same time, and the 3-at-once wording stays.
+describe('packages that share a non-test file do not run together (#684)', () => {
+  const root = join(__dir, '..', '..', '..')
+  const flat = (rel) => readFileSync(join(root, rel), 'utf8').replace(/\s+/g, ' ')
+
+  test('the flow doc queues a package that shares a non-test file with a running one', () => {
+    const doc = flat('docs/architecture/light-flow.md')
+    assert.ok(doc.includes('Up to 3 packages run at once'), 'the 3-at-once wording stays')
+    assert.match(doc, /(shares|sharing) a non-test file[^.]*with a running one[^.]*waits until that one has merged, parked, or is left for a human merge/)
+    assert.ok(!doc.includes('waits until it'), '"it" can read as the waiting package')
+    assert.ok(doc.includes('once its blocker merges'), 'the blocker is named, not #N')
+    assert.match(doc, /test files do not count/i)
+  })
+
+  test('the kickoff skill queues it too, reads the files from each Approach, and lets a missing bullet run', () => {
+    const kickoff = flat('.claude/skills/tm-kickoff/SKILL.md')
+    assert.ok(kickoff.includes('Run up to 3 packages at once'), 'the 3-at-once wording stays')
+    assert.match(kickoff, /(shares|sharing) a non-test file[^.]*with a running one[^.]*waits until that one has merged, parked, or is left for a human merge/)
+    assert.match(kickoff, /each Approach's files expected to change/)
+    assert.match(kickoff, /test files do not count, judged by path/)
+    assert.match(kickoff, /No such bullet, no wait/)
+    assert.ok(kickoff.includes('Steps within a package are serial'))
+  })
+})

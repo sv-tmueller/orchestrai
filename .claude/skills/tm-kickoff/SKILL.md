@@ -19,8 +19,7 @@ the orchestrai repo, the flow doc wins.
 
 Packages to run: $ARGUMENTS (issue numbers, or `label:<name>` to select by
 label). With no arguments, ask which issues to run. For `label:<name>`, run
-`gh issue list --state open --label '<name>'` and use the issue numbers it
-returns.
+`gh issue list --state open --label '<name>'` and use the numbers it returns.
 
 The run does not stop to ask the user. In-scope questions are decided and
 logged; everything else parks and continues. Interrupt the user only if every
@@ -46,18 +45,19 @@ Then read each issue (`gh issue view <n> --comments`) and check it:
   `JOB: SPLIT_PROPOSAL` and report the split.
 - An open `Blocked by: #N` line: skip it until #N has merged. When a blocker
   merges during the run, start the blocked issue in this run.
-- An issue with `in-progress` or an open PR resumes per section 3 instead of a
-  fresh developer dispatch. Find the PR with
+- An issue with `in-progress` or an open PR resumes per section 3. Find the PR:
   `gh pr list --state open --limit 100 --json number,headRefName,closingIssuesReferences --jq '.[] | select(any(.closingIssuesReferences[]; .number == <n>))'`.
   Do not search the body text: it also matches a PR that only mentions the
   number.
 - An issue with no `## Approach` section in the body or the comments: you write
-  one as an issue comment (a few bullets: the approach, the files expected to
-  change, the verification step, a `Must not break:` bullet). The lead never
-  dispatches a developer with no plan.
+  one as a comment (approach, files expected to change, verification step, a
+  `Must not break:` bullet). The lead never dispatches a developer with no plan.
 
 Run up to 3 packages at once and start the next queued one when one finishes.
-Worktree isolation keeps packages apart. Within a package the steps are serial.
+A package sharing a non-test file with a running one waits until that one has
+merged, parked, or is left for a human merge (read each Approach's files
+expected to change; test files do not count, judged by path). No such bullet, no
+wait. Steps within a package are serial.
 
 Record the run start for the wave-end token table: `date -u +%Y-%m-%dT%H:%M:%S.000Z`.
 
