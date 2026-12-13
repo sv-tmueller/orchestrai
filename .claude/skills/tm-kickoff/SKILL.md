@@ -24,16 +24,7 @@ everything else parks. Interrupt the user only if every package parks at once.
 
 ## 1. Prepare
 
-Create the labels the flow uses (`--force` makes a second run a no-op):
-
-```
-gh label create "size:S"      --color "c2e0c6" --description "Under 1 hour. One focused change." --force
-gh label create "size:M"      --color "BFD4F2" --description "1 to 3 hours." --force
-gh label create "size:L"      --color "F9D0C4" --description "4 to 6 hours. Split or checkpoint." --force
-gh label create "size:XL"     --color "D93F0B" --description "About 8 hours. Too big. Split it." --force
-gh label create "in-progress" --color "FBCA04" --description "Package dispatched by /kickoff; resume, do not restart." --force
-gh label create "needs-human" --color "B60205" --description "Agent loop exhausted or blocked; human decision needed." --force
-```
+If `gh` reports a missing label, create it with `gh label create <name> --force` and go on.
 
 Then read each issue (`gh issue view <n> --comments`) and check it:
 

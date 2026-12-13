@@ -1135,7 +1135,7 @@ const CARRY_FALSE = {
   allow_fork_syncing: false,
   dismiss_stale_reviews: false,
 }
-// The six labels tm-kickoff and tm-advisor also create. The values are copied here on
+// The six labels apply creates. The values are copied here on
 // purpose: a change to the script's table has to show up as a test failure.
 const LABELS = [
   { name: 'size:S', color: 'c2e0c6', description: 'Under 1 hour. One focused change.' },
