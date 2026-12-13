@@ -170,15 +170,15 @@ happens, so a dropped session can resume from it.
 
 When every package is shipped or parked, sweep first. Only worktrees under
 `.claude/worktrees/agent-*` count, never the main worktree; one is the wave's by
-its branch or, detached, by the wave branch on origin containing its HEAD. Read
-each pid's cwd from `ps -eo pid=` (`readlink /proc/<pid>/cwd` on Linux, `lsof -a
+branch or, detached, by the wave branch on origin containing HEAD. For each pid
+from `ps -eo pid=`, read its cwd (`readlink /proc/<pid>/cwd` on Linux, `lsof -a
 -d cwd -p <pid>` on macOS) and stop each in a wave worktree by process id, never
-by name pattern. A wave worktree still `locked` is unlocked (`git worktree
-unlock <path>`). Prune (`git fetch origin`, `git worktree prune`): remove each
-`.claude/worktrees/agent-*` worktree (`git worktree list --porcelain`) whose
-HEAD commit is on origin (`git branch -r --contains <sha>` prints something)
-with no uncommitted changes (`git -C <path> status --porcelain` prints nothing),
-without force. Never force-remove a dirty one. Then print:
+by name pattern. A clean wave worktree with HEAD on origin still `locked` is
+unlocked (`git worktree unlock <path>`). Prune (`git fetch origin`, `git
+worktree prune`): remove each `.claude/worktrees/agent-*` worktree (`git
+worktree list --porcelain`) with HEAD on origin (`git branch -r --contains
+<sha>` has one) with no uncommitted changes (`git -C <path> status --porcelain`
+is empty), without force. Never force-remove a dirty one. Then print:
 
 ```
 ## What happened

@@ -67,10 +67,10 @@ once #N merges. Per issue:
    running in this wave's worktrees (only those under
    `.claude/worktrees/agent-*`, never the main worktree; `readlink
    /proc/<pid>/cwd` on Linux, `lsof -a -d cwd -p <pid>` on macOS), by process
-   id, never by name pattern. A wave worktree still `locked` after the sweep is
-   unlocked. Then prune: remove every `.claude/worktrees/agent-*` worktree whose
-   HEAD is on origin and that has no uncommitted changes, without force (skill,
-   section 6).
+   id, never by name pattern. A clean wave worktree with HEAD on origin
+   still `locked` after the sweep is unlocked. Then prune: remove every
+   `.claude/worktrees/agent-*` worktree whose HEAD is on origin and that has no
+   uncommitted changes, without force (skill, section 6).
 
 A developer who disputes a finding: on Claude the lead settles it, asking the
 architect when unsure; the Hermes driver parks the package as `needs-human`.
