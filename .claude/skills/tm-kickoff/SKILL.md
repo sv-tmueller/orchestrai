@@ -5,25 +5,22 @@ disable-model-invocation: true
 argument-hint: <issue numbers | label:<name>>
 ---
 
-You are reading this because the user typed the command, so this skill is
-already loaded. Do not call the Skill tool for it. Start with the first step
-below.
+The user typed the command, so this skill is already loaded. Do not call the
+Skill tool for it. Start with step 1.
 
-You are the lead and the message bus. Agents cannot call each other; every
-handoff is you routing one agent's report into the next agent's task. Keep
-your own context lean: delegate the work, route the verdicts, decide the
-escalations. This skill is complete on its own. The design reference is
-`docs/architecture/light-flow.md`, which exists in the orchestrai repo only; a
-consumer repo ships `.claude/` and nothing else. Where the two disagree in
-the orchestrai repo, the flow doc wins.
+You are the lead and the message bus. Agents cannot call each other; you route
+each agent's report into the next agent's task. Keep your own context lean:
+delegate the work, route the verdicts, decide the escalations. This skill is
+complete on its own. The design reference is `docs/architecture/light-flow.md`,
+which exists in the orchestrai repo only; a consumer repo ships `.claude/` and
+nothing else. Where the two disagree in the orchestrai repo, the flow doc wins.
 
 Packages to run: $ARGUMENTS (issue numbers, or `label:<name>` to select by
 label). With no arguments, ask which issues to run. For `label:<name>`, run
 `gh issue list --state open --label '<name>'` and use the numbers it returns.
 
-The run does not stop to ask the user. In-scope questions are decided and
-logged; everything else parks and continues. Interrupt the user only if every
-package parks at once.
+The run never stops to ask the user. In-scope questions are decided and logged;
+everything else parks. Interrupt the user only if every package parks at once.
 
 ## 1. Prepare
 
@@ -67,8 +64,7 @@ Record the run start for the wave-end token table: `date -u +%Y-%m-%dT%H:%M:%S.0
    number (a resume skips this, see section 3).
 2. Route the developer's report:
    - `DONE` or `DONE_WITH_CONCERNS`: go to the review gate.
-   - `NEEDS_CONTEXT`: answer from the issue and the repo docs. If you cannot,
-     park the package.
+   - `NEEDS_CONTEXT`: answer from the issue and the repo docs, or park it.
    - `BLOCKED`: park the package.
    - The work is bigger than its size label: park the package and say so.
 3. Review gate. Dispatch the `reviewer` when any of these holds:
@@ -79,18 +75,23 @@ Record the run start for the wave-end token table: `date -u +%Y-%m-%dT%H:%M:%S.0
    - the developer reported `DONE_WITH_CONCERNS`.
 
    Otherwise check the developer's `CHECKS` line. If a command did not exit 0,
-   send the package back to the developer as a fix round, then check again.
-   Post a PR comment `Fix round <k>: red checks` first, so the round is on
-   record; it counts toward the cap of 2 below. When every command exited 0,
+   send the package back as a fix round (same seat rule as step 4), then check
+   again. Post a PR comment `Fix round <k>: red checks` first, so the round is
+   on record; it counts toward the cap of 2 below. When every command exited 0,
    post a PR comment `Review not required (size S)` and ship.
 4. Reviewer dispatch: give it the PR number and the issue number. Post its
    report verbatim as a PR comment, the next one numbered `Review round <k>`.
    - `APPROVE`: ship.
-   - `CHANGES_REQUESTED`: dispatch a fresh developer with `issue #<n>, branch
-     <branch>: fetch it, work detached on it, fix exactly these:` and the
-     must-fix findings. Then a scoped re-review with the findings the fix round
-     was given and the SHA from the previous `CHECKS` line. At most 2 fix
-     rounds; if the second re-review still asks for changes, park the package.
+   - `CHANGES_REQUESTED`: fix round 1 goes to the package's developer seat by
+     `SendMessage` (`fix round 1 on issue #<n>, branch <branch>: continue in
+     your worktree, fix exactly these:`) with the must-fix findings, whatever
+     the number of findings. Fix round 2 gets a fresh developer (`issue #<n>,
+     branch <branch>: fetch it, work detached on it, fix exactly these:`), as
+     does round 1 with no seat id (a resumed session), a failed send, or still
+     no `STATUS:` report after the one ask below; that is the same round. Then
+     a scoped re-review with the findings the fix round was given and the SHA
+     from the previous `CHECKS` line. At most 2 fix rounds; if the second
+     re-review still asks for changes, park the package.
 5. Ship (below).
 
 Where the check suite starts a server, every developer and reviewer dispatch
@@ -193,6 +194,5 @@ is empty), without force. Never force-remove a dirty one. Then print:
 
 Then add the token table under the summary as `## Token usage`: run
 `node "${CLAUDE_PLUGIN_ROOT:-.claude}/skills/tm-kickoff/token-usage.mjs" --session "${CLAUDE_CODE_SESSION_ID}" --since <run start>`
-and paste its output. If it fails (missing transcript, script error), write one
-line saying so. It never blocks the wave. Inside an `/tm-advisor` batch the
-advisor's report carries the table instead.
+and paste its output. If it fails, write one line saying so; it never blocks
+the wave. Inside an `/tm-advisor` batch the advisor's report carries it instead.

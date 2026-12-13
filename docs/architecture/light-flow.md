@@ -38,9 +38,8 @@ verification step, a `Must not break:` bullet (the one thing, and its check)>
 - ...
 ```
 
-An issue filed by hand without an `## Approach` section gets one from the lead
-before dispatch, as a short comment with the same bullets. The lead never
-dispatches a developer with no plan.
+A hand-filed issue with no `## Approach` section gets a comment from the lead
+with the same bullets. The lead never dispatches a developer with no plan.
 
 ## Kickoff
 
@@ -58,10 +57,13 @@ issue starts in the same run once its blocker merges. Per issue:
 2. The developer works in its own worktree with TDD, runs the full check suite,
    pushes, opens a draft PR, and reports `STATUS`, `PR`, `CHECKS`, `NOTES`.
 3. Run the review gate (next section).
-4. Reviewer verdict. `APPROVE`: ship. `CHANGES_REQUESTED`: a fresh developer
-   fixes the must-fix findings, then a scoped re-review (the open findings plus
-   the fix diff, full suite). At most 2 fix rounds, then park as `needs-human`.
-   A reviewer at its usage limit reruns once on Sonnet; its `APPROVE` ships.
+4. Reviewer verdict. `APPROVE`: ship. `CHANGES_REQUESTED`: fix round 1 resumes
+   the package's developer seat with the must-fix findings; a fresh developer
+   takes round 2, and round 1 with no seat id (a dropped session), a failed
+   send, or still no `STATUS:` report after one ask (the same round). Then a
+   scoped re-review (the open findings plus the fix diff, full suite). At most 2
+   fix rounds, then park as `needs-human`. A reviewer at its usage limit reruns
+   once on Sonnet; its `APPROVE` ships.
 5. Ship: mark the PR ready, queue auto merge where the gate allows it (see
    "Merge gate"), remove `in-progress`. At wave end, first stop the processes
    running in this wave's worktrees (only those under
@@ -89,10 +91,10 @@ A reviewer runs when any of these holds:
 - the developer reported `DONE_WITH_CONCERNS`.
 
 Otherwise the lead checks the developer's `CHECKS` line. A command that did not
-exit 0 sends the package back to the developer as a fix round (it counts
-toward the cap), with a PR comment `Fix round <k>: red checks`. Otherwise the
-lead notes in a PR comment that review was not required.
-The reviewer always runs the check suite once itself.
+exit 0 sends the package back as a fix round (same seat rule as Kickoff step 4;
+it counts toward the cap), with a PR comment `Fix round <k>: red checks`.
+Otherwise the lead notes in a PR comment that review was not required. The
+reviewer always runs the check suite once itself.
 
 ## Merge gate
 
@@ -104,17 +106,15 @@ requires `orchestrai/test` (no tester earns it) or an up to date PR.
   one `gh api` call, only when the SHA equals the PR head. If the head moved,
   the reviewer runs again on the new head.
 - When the gate skipped the reviewer, the lead posts the same status on the PR
-  head after its own `CHECKS` check, with the description
-  `not required (size S)`.
+  head after its own `CHECKS` check, described `not required (size S)`.
 - The lead does not wait for CI before posting. Auto merge waits for every
   required context, CI included.
 - Auto merge is queued only when `allow_auto_merge` is true and the default
   branch is protected (classic protection or a ruleset); on an unprotected
   branch `--auto` merges before CI. Otherwise the PR is marked ready and
   reported as waiting for a human merge.
-- A queued PR that GitHub reports as conflicting (`mergeStateStatus` `DIRTY`)
-  goes to a developer dispatch to merge main and resolve, then the review gate
-  runs again.
+- A queued PR whose `mergeStateStatus` is `DIRTY` goes to a developer to merge
+  main and resolve, then the review gate runs again.
 
 ## Resume
 
