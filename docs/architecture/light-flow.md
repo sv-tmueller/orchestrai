@@ -49,7 +49,11 @@ The lead sizes an unsized issue itself (S or M, from the body); only L and XL
 go to the architect for a split. An issue blocked by #N starts in the same run
 once #N merges. Per issue:
 
-1. Label `in-progress`. Dispatch the developer with the issue number.
+1. Label `in-progress`. Dispatch the developer with the issue number. Where the
+   repo's check suite starts a server, every developer and reviewer dispatch
+   names a port (`20000 + <issue number>`) and a log name (`check-<issue>.log`)
+   of the package's own. A report with a `STATUS:` or `VERDICT:` line is final,
+   even when the harness says the seat is still waiting on background work.
 2. The developer works in its own worktree with TDD, runs the full check
    suite, pushes, opens a draft PR, and reports `STATUS`, `PR`, `CHECKS`,
    `NOTES`.
@@ -59,8 +63,14 @@ once #N merges. Per issue:
    rounds, then park the package as `needs-human`. A reviewer that hits a
    usage limit runs once more on Sonnet; its `APPROVE` ships like any other.
 5. Ship: mark the PR ready, queue auto merge where the gate allows it (see
-   "Merge gate"), remove `in-progress`. At wave end, prune finished agent
-   worktrees (skill, section 6).
+   "Merge gate"), remove `in-progress`. At wave end, first stop the processes
+   running in this wave's worktrees (only those under
+   `.claude/worktrees/agent-*`, never the main worktree; `readlink
+   /proc/<pid>/cwd` on Linux, `lsof -a -d cwd -p <pid>` on macOS), by process
+   id, never by name pattern. A wave worktree still `locked` after the sweep is
+   unlocked. Then prune: remove every `.claude/worktrees/agent-*` worktree whose
+   HEAD is on origin and that has no uncommitted changes, without force (skill,
+   section 6).
 
 A developer who disputes a finding: on Claude the lead settles it, asking the
 architect when unsure; the Hermes driver parks the package as `needs-human`.

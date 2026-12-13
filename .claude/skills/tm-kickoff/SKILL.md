@@ -92,6 +92,11 @@ Record the run start for the wave-end token table: `date -u +%Y-%m-%dT%H:%M:%S.0
      re-review still asks for changes, park the package.
 5. Ship (below).
 
+Where the check suite starts a server, every developer and reviewer dispatch
+names a port and a log name of the package's own: `20000 + <issue number>` and
+`check-<issue>.log`. A report with a `STATUS:` or `VERDICT:` line is final,
+even when the harness says the seat is still waiting on background work.
+
 A developer who disputes a finding: you decide. Ask the architect
 (`JOB: ARBITRATION`) when unsure, post the outcome as a PR comment, and pass it
 on in the next dispatch. An overruled finding is settled.
@@ -163,12 +168,17 @@ happens, so a dropped session can resume from it.
 
 ## 6. Wave end
 
-When every package is shipped or parked, prune worktrees first: `git fetch
-origin` and `git worktree prune`, then remove each `.claude/worktrees/agent-*`
-worktree (`git worktree list --porcelain`) whose HEAD commit is on origin
-(`git branch -r --contains <sha>` prints something) and that has no
-uncommitted changes (`git -C <path> status --porcelain` prints nothing). Never
-force-remove a dirty one. Then print:
+When every package is shipped or parked, sweep first. Only worktrees under
+`.claude/worktrees/agent-*` count, never the main worktree; one is the wave's by
+its branch or, detached, by the wave branch on origin containing its HEAD. Read
+each pid's cwd from `ps -eo pid=` (`readlink /proc/<pid>/cwd` on Linux, `lsof -a
+-d cwd -p <pid>` on macOS) and stop each in a wave worktree by process id, never
+by name pattern. A wave worktree still `locked` is unlocked (`git worktree
+unlock <path>`). Prune (`git fetch origin`, `git worktree prune`): remove each
+`.claude/worktrees/agent-*` worktree (`git worktree list --porcelain`) whose
+HEAD commit is on origin (`git branch -r --contains <sha>` prints something)
+with no uncommitted changes (`git -C <path> status --porcelain` prints nothing),
+without force. Never force-remove a dirty one. Then print:
 
 ```
 ## What happened

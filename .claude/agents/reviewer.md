@@ -80,6 +80,14 @@ what the two review passes found. A failure that comes from your environment
 (a missing tool, no network) is not a finding: rerun it once in a clean setup
 before you report it.
 
+Long commands. Start the check suite once. If it may outlast the foreground
+limit, start it in the background with its output in a log named for the
+package (`check-<issue>.log`) and its exit code appended (`; echo "rc=$?"`),
+then wait for the harness's completion notification. Never write a polling loop
+to wait for a process. Never use `pgrep -f`, `pkill -f` or `killall`. Stop only
+process ids you started. Use the port the lead gave you for any dev server or
+e2e run.
+
 ## Back up every finding
 
 Report only what you can back up. A finding you cannot confirm from the code

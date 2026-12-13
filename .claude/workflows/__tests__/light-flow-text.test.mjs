@@ -75,8 +75,8 @@ describe('light flow doc', () => {
     }
   })
 
-  test('stays under 130 lines', () => {
-    assert.ok(raw.split('\n').length < 130)
+  test('stays under 140 lines', () => {
+    assert.ok(raw.split('\n').length < 140)
   })
 
   test('ties orchestrai/review to the head the reviewer tested', () => {
@@ -96,6 +96,19 @@ describe('light flow doc', () => {
     assert.ok(text.includes('DIRTY'))
     assert.ok(text.includes('merge main and resolve'))
     assert.ok(text.includes('review gate runs again'))
+  })
+
+  test('says the same as the kickoff skill about ports, log names, final reports and the wave-end sweep (#676)', () => {
+    assert.ok(text.includes('`20000 + <issue number>`'))
+    assert.ok(text.includes('`check-<issue>.log`'))
+    assert.match(text, /`STATUS:` or `VERDICT:` line is final/)
+    assert.ok(text.includes('`readlink /proc/<pid>/cwd`'))
+    assert.ok(text.includes('`lsof -a -d cwd -p <pid>`'))
+    assert.ok(text.includes('by process id'))
+    assert.ok(text.includes('never by name pattern'))
+    assert.match(text, /still `locked`[^.]*is unlocked/)
+    assert.match(text, /never the main worktree/)
+    assert.match(text, /removes? every[^.]*`\.claude\/worktrees\/agent-\*`[^.]*on origin[^.]*without force/)
   })
 
   test('says how an issue is sized, resumed and unblocked, and what a red CHECKS line does', () => {
@@ -233,9 +246,48 @@ describe('claude skills', () => {
 
   test('kickoff prunes worktrees at wave end, and never force-removes a dirty one', () => {
     assert.ok(kickoff.includes('git worktree prune'))
-    assert.ok(kickoff.includes('.claude/worktrees/agent-*'))
+    assert.match(
+      kickoff,
+      /remove each `\.claude\/worktrees\/agent-\*` worktree[^.]*HEAD commit is on origin[^.]*no uncommitted changes/,
+      'the prune removes each clean agent worktree that is on origin'
+    )
     assert.ok(kickoff.includes('git branch -r --contains <sha>'))
     assert.ok(kickoff.includes('Never force-remove a dirty one'))
+  })
+
+  // Issue #676: seats left never-ending wait loops behind the check suite.
+  test('kickoff gives each package its own port and log name, and treats a STATUS or VERDICT report as final', () => {
+    const start = kickoff.indexOf('## 2. Per package')
+    const end = kickoff.indexOf('## 3.')
+    const section = kickoff.slice(start, end)
+    assert.ok(section.includes('`20000 + <issue number>`'), 'the fixed port rule')
+    assert.ok(section.includes('`check-<issue>.log`'), 'the log name')
+    assert.ok(section.includes('every developer and reviewer dispatch'), 'both seats get them')
+    assert.match(section, /`STATUS:` or `VERDICT:` line is final[^.]*still waiting on background work/)
+  })
+
+  test('kickoff sweeps leftover processes of this wave by process id, before the worktree prune', () => {
+    const start = kickoff.indexOf('## 6. Wave end')
+    const section = kickoff.slice(start)
+    const sweep = section.indexOf('`readlink /proc/<pid>/cwd`')
+    assert.ok(sweep >= 0, 'the Linux listing command')
+    assert.ok(section.includes('`lsof -a -d cwd -p <pid>`'), 'the macOS listing command')
+    assert.ok(sweep < section.indexOf('git worktree prune'), 'the sweep comes before the prune')
+    assert.ok(section.includes('by process id'), 'stopped by id')
+    assert.ok(section.includes('never by name pattern'), 'no name patterns')
+    assert.match(
+      section,
+      /Only worktrees under `\.claude\/worktrees\/agent-\*` count, never the main worktree/,
+      'the sweep never reaches the main checkout'
+    )
+    assert.ok(
+      section.indexOf('never the main worktree') < sweep,
+      'the path filter comes before the process listing'
+    )
+    assert.ok(section.includes('wave branch on origin'), 'detached HEAD belongs by wave branch')
+    assert.ok(section.includes('git worktree unlock'), 'a locked wave worktree is unlocked')
+    assert.match(section, /still `locked`[^.]*is unlocked/)
+    assert.ok(section.indexOf('git worktree unlock') < section.indexOf('git worktree prune'), 'unlock before prune')
   })
 
   test('kickoff is complete on its own and names the flow doc as a design reference only', () => {
