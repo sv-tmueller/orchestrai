@@ -44,10 +44,10 @@ dispatches a developer with no plan.
 
 ## Kickoff
 
-Up to 3 packages run at once. When one finishes, the next queued one starts.
-The lead sizes an unsized issue itself (S or M, from the body); only L and XL
-go to the architect for a split. An issue blocked by #N starts in the same run
-once #N merges. Per issue:
+Up to 3 packages run at once. When one finishes, the next queued one starts. A
+package sharing a non-test file with a running one waits until it ships (test
+files do not count). The lead sizes an unsized issue itself; only L and XL go to
+the architect. A blocked issue starts in the same run once #N merges. Per issue:
 
 1. Label `in-progress`. Dispatch the developer with the issue number. Where the
    repo's check suite starts a server, every developer and reviewer dispatch
