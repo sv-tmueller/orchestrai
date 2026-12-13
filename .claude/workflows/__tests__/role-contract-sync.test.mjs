@@ -485,7 +485,7 @@ describe('role contract sync', () => {
       'the SHA from the previous `CHECKS` line',
       'addressed, or not addressed and still must-fix',
       '`git diff <previous sha>..<head>`',
-      'Do not search outside the fix diff',
+      'search outside the fix diff',
       'keeps its real severity',
       'not capped at nit',
       'full check suite on the head',

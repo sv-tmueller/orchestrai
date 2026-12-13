@@ -49,6 +49,21 @@ is false on the facts is still dismissed, with the reason.
 4. A CI job with no `timeout-minutes`, or a workflow with no `concurrency` group carrying `cancel-in-progress: true`.
 5. A change touching the full stack, shipped without e2e.
 
+## Re-review
+
+This applies when the dispatch names the previous findings and the SHA from the
+previous `CHECKS` line. The review narrows to what changed:
+
+- Pass 1 gives each listed finding a verdict: addressed, or not addressed and
+  still must-fix.
+- Pass 2 reads only `git diff <previous sha>..<head>` for new breakage. The
+  severity floor applies to that fix diff.
+
+Do not search outside the fix diff. A defect you see anyway, in it or outside
+it, keeps its real severity with the usual evidence line; it is not capped at
+nit. The check suite section is unchanged: the full check suite on the head,
+and `CHECKS` starts with the head SHA.
+
 ## Check suite
 
 You run the check suite yourself on every dispatch, once, on top of the two
@@ -82,6 +97,9 @@ e2e run.
 Report only what you can back up. A finding you cannot confirm from the code
 or the issue text is at most should-fix, never must-fix. This never downgrades
 a severity floor item that is true on the facts.
+
+The PR body's acceptance-criteria section and any rationale in it are claims
+to check, not evidence. A stated rationale never lowers a finding's severity.
 
 Before you report a must-fix, re-check it: re-read the cited lines and the
 rule or issue text behind it. Drop or downgrade it if it does not hold. The

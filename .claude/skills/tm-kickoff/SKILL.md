@@ -88,8 +88,9 @@ Record the run start for the wave-end token table: `date -u +%Y-%m-%dT%H:%M:%S.0
    - `APPROVE`: ship.
    - `CHANGES_REQUESTED`: dispatch a fresh developer with `issue #<n>, branch
      <branch>: fetch it, work detached on it, fix exactly these:` and the
-     must-fix findings, then review again. At most 2 fix rounds. If the second
-     re-review still asks for changes, park the package.
+     must-fix findings. Then a scoped re-review with the findings the fix round
+     was given and the SHA from the previous `CHECKS` line. At most 2 fix
+     rounds; if the second re-review still asks for changes, park the package.
 5. Ship (below).
 
 Where the check suite starts a server, every developer and reviewer dispatch
@@ -101,9 +102,8 @@ A developer who disputes a finding: you decide. Ask the architect
 (`JOB: ARBITRATION`) when unsure, post the outcome as a PR comment, and pass it
 on in the next dispatch. An overruled finding is settled.
 
-Should-fix findings and nits stay in the review comment and go no further. The
-reviewer never files follow-up issues. File one yourself only for a real bug
-found outside the PR's scope.
+Should-fix findings and nits stay in the review comment. The reviewer files no
+follow-up issues; you file one only for a real bug outside the PR's scope.
 
 Do not send a seat the same prompt twice. A seat that returns nothing, or text
 with no `STATUS:` or `VERDICT:` report, gets a `SendMessage` asking for its
