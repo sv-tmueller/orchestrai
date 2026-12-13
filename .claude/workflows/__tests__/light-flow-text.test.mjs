@@ -398,6 +398,15 @@ describe('docs follow the light flow (#633)', () => {
     assert.match(flat('.claude/team-guide.md'), /Sonnet[^.]*APPROVE[^.]*ships like/)
   })
 
+  test('team-guide.md names the superpowers skills it does not run next to kickoff (#683)', () => {
+    const guide = flat('.claude/team-guide.md')
+    assert.match(
+      guide,
+      /Not used next to `\/tm-kickoff`: subagent-driven-development, executing-plans and writing-plans/,
+    )
+    assert.match(guide, /Superpowers used: brainstorming[^.]*test-driven-development[^.]*verification-before-completion/)
+  })
+
   test('the architect is on demand and the review status is the only verdict status', () => {
     const guide = flat('.claude/team-guide.md')
     assert.match(guide, /architect[^.]*on demand/)
