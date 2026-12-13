@@ -97,6 +97,7 @@ const SENTINEL_RULES = {
   'reviewer': [
     'a non-zero exit is a must-fix',
     'runs the check suite itself',
+    'git diff <previous sha>..<head>',
   ],
 }
 
@@ -471,6 +472,37 @@ describe('role contract sync', () => {
           assert.ok(flat.includes(phrase), `${name} lacks "${phrase}"`)
         }
       }
+    }
+  })
+
+  // Scoped re-review (issue #682): after a fix round the reviewer checks the
+  // findings it was given and the fix diff, not the whole PR again. The merge
+  // gate still ties the status to the head the reviewer tested, so the full
+  // suite and the head SHA on CHECKS stay.
+  test('reviewer: all three copies scope a re-review to the open findings and the fix diff', () => {
+    const phrases = [
+      'Re-review',
+      'the SHA from the previous `CHECKS` line',
+      'addressed, or not addressed and still must-fix',
+      '`git diff <previous sha>..<head>`',
+      'Do not search outside the fix diff',
+      'keeps its real severity',
+      'not capped at nit',
+      'full check suite on the head',
+    ]
+    for (const [name, src] of Object.entries(reviewerCopies())) {
+      const flat = src.replace(/\s+/g, ' ')
+      for (const phrase of phrases) {
+        assert.ok(flat.includes(phrase), `${name} lacks "${phrase}"`)
+      }
+    }
+  })
+
+  test('reviewer: all three copies treat the PR body as claims, and a rationale never lowers severity', () => {
+    for (const [name, src] of Object.entries(reviewerCopies())) {
+      const flat = src.replace(/\s+/g, ' ')
+      assert.ok(flat.includes('are claims to check, not evidence'), `${name} lacks the claims-not-evidence rule`)
+      assert.ok(flat.includes("never lowers a finding's severity"), `${name} lacks the rationale rule`)
     }
   })
 
