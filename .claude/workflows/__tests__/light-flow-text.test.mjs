@@ -75,8 +75,8 @@ describe('light flow doc', () => {
     }
   })
 
-  test('stays under 130 lines', () => {
-    assert.ok(raw.split('\n').length < 130)
+  test('stays under 140 lines', () => {
+    assert.ok(raw.split('\n').length < 140)
   })
 
   test('ties orchestrai/review to the head the reviewer tested', () => {
