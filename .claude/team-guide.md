@@ -10,9 +10,11 @@ Standing preferences for this project:
   pins its own effort (see Model policy).
 - Permission mode: Auto (acceptEdits) during development (user-controlled;
   mode reference: docs/team-guide-rationale.md).
-- Superpowers: use relevant skills proactively (brainstorming, writing-plans,
-  test-driven-development, subagent-driven-development, executing-plans,
-  verification-before-completion).
+- Superpowers used: brainstorming for design work in the `/tm-advisor` refine
+  step, test-driven-development (the developer preloads it), and
+  verification-before-completion. Not used next to `/tm-kickoff`:
+  subagent-driven-development, executing-plans and writing-plans (the issue
+  body is the plan, kickoff is the execution flow).
 - Parallel work: fan out subagents for independent research or implementation
   streams. Default to parallel over serial.
 - Session hygiene: compact, `/clear` or restart before lead-session context
