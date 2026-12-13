@@ -16,8 +16,8 @@ by hand.
       `/tm-repo-guard apply` creates or fixes all six on every repo, so you do
       not create them by hand. Apply requires `orchestrai/review` once they
       exist, and it counts them as present in the same run. `/tm-kickoff` and
-      `/tm-advisor` also create them on first run, including `/tm-advisor`
-      (file only).
+      `/tm-advisor` create a label only when `gh` reports it missing, for
+      example after someone removed it by hand.
 - [ ] (Optional) Create the labels you will filter on, e.g. `type:feat`,
       `type:fix`. The flow itself uses only the six above
       (`docs/architecture/light-flow.md`).
