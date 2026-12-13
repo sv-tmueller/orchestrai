@@ -543,3 +543,55 @@ describe('packages that share a non-test file do not run together (#684)', () =>
     assert.ok(kickoff.includes('Steps within a package are serial'))
   })
 })
+
+// Fix round 1 resumes the developer seat (issue #690). The fresh dispatch
+// stays as the fallback, so a package can still be fixed after a dropped lead
+// session, and as round 2.
+describe('fix round 1 resumes the developer seat (#690)', () => {
+  const root = join(__dir, '..', '..', '..')
+  const flat = (rel) => readFileSync(join(root, rel), 'utf8').replace(/\s+/g, ' ')
+  const kickoff = flat('.claude/skills/tm-kickoff/SKILL.md')
+  const doc = flat('docs/architecture/light-flow.md')
+  const FRESH = 'fetch it, work detached on it, fix exactly these:'
+
+  test('kickoff sends fix round 1 to the package seat with SendMessage, whatever the number of findings', () => {
+    assert.match(kickoff, /fix round 1[^.]*developer seat[^.]*`SendMessage`/)
+    assert.ok(kickoff.includes('fix round 1 on issue #<n>, branch <branch>: continue in your worktree, fix exactly these:'))
+    assert.match(kickoff, /whatever (the number|their number) of findings/)
+  })
+
+  test('kickoff resumes the seat for a red-checks round too', () => {
+    assert.match(kickoff, /did not exit 0[^.]*fix round[^.]*same (rule|seat)/)
+  })
+
+  test('kickoff keeps the fresh dispatch as the fallback and for round 2, and names when it applies', () => {
+    assert.ok(kickoff.includes(FRESH), 'the fresh-dispatch wording stays')
+    assert.match(kickoff, /fresh developer[^.]*round 2|round 2[^.]*fresh developer/)
+    assert.match(kickoff, /no seat id/)
+    assert.match(kickoff, /send fails|failed send/)
+    assert.match(kickoff, /still no `STATUS:` report/)
+    assert.match(kickoff, /same round/)
+  })
+
+  test('kickoff asks a silent resumed seat for its report once before any fresh dispatch', () => {
+    assert.match(kickoff, /gets a `SendMessage` asking for its report, not a new dispatch/)
+  })
+
+  test('the flow doc sends round 1 to the existing seat, and names the fallback and round 2', () => {
+    assert.match(doc, /Reviewer verdict\.[^]*round 1[^.]*developer seat/)
+    assert.match(doc, /fresh developer[^.]*(fallback|no seat)/)
+    assert.match(doc, /fresh developer[^.]*round 2|round 2[^.]*fresh developer/)
+    assert.match(doc, /no seat id/)
+    assert.match(doc, /same round/)
+  })
+
+  test('the flow doc resumes the seat for a red-checks round too', () => {
+    assert.match(doc, /did not exit 0[^.]*fix round[^.]*same seat/)
+  })
+
+  test('section 3 and the rounds-used rule are unchanged', () => {
+    assert.match(kickoff, /`in-progress` and no PR: restart the developer/)
+    assert.match(kickoff, /no review comment: run the review gate/)
+    assert.match(kickoff, /Rounds used[^.]*`CHANGES_REQUESTED` review comments plus[^.]*cap of 2/)
+  })
+})
