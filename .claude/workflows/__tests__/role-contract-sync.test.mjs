@@ -439,6 +439,41 @@ describe('role contract sync', () => {
     }
   })
 
+  // "Long commands" (issue #676): a seat that backgrounds the check suite
+  // must not leave a wait loop behind. Same meaning in the developer and the
+  // reviewer, in the agent file, the Hermes prompt and role-contracts.md.
+  test('developer and reviewer: all copies carry the Long commands rule', () => {
+    const rcSrc = readFileSync(rcPath, 'utf8')
+    const phrases = [
+      'Long commands',
+      'Start the check suite once',
+      'outlast the foreground limit',
+      'in the background',
+      '`check-<issue>.log`',
+      '`; echo "rc=$?"`',
+      "wait for the harness's completion notification",
+      'Never write a polling loop to wait for a process',
+      'Never use `pgrep -f`, `pkill -f` or `killall`',
+      'Stop only process ids you started',
+      'Use the port the lead gave you for any dev server or e2e run',
+    ]
+    for (const role of ['developer', 'reviewer']) {
+      const roleIdx = rcSrc.indexOf(`## ${role}\n`)
+      const nextIdx = rcSrc.indexOf('\n## ', roleIdx + `## ${role}\n`.length)
+      const copies = {
+        'role-contracts.md': rcSrc.slice(roleIdx, nextIdx >= 0 ? nextIdx : rcSrc.length),
+        [`${role}.md`]: readFileSync(join(agentsDir, `${role}.md`), 'utf8'),
+        [`adapters/prompts/${role}.md`]: readFileSync(join(promptsDir, `${role}.md`), 'utf8'),
+      }
+      for (const [name, src] of Object.entries(copies)) {
+        const flat = src.replace(/\s+/g, ' ')
+        for (const phrase of phrases) {
+          assert.ok(flat.includes(phrase), `${name} lacks "${phrase}"`)
+        }
+      }
+    }
+  })
+
   // The architect is on demand only: split proposals and disputes. There is
   // no per-issue SUB_PLAN job.
   test('architect: no copy carries the SUB_PLAN job', () => {
