@@ -69,6 +69,14 @@ skipping it. The check for the issue's `Must not break:` line is part of the
 tests: the developer must see it fail once before the fix. An issue without the
 line is not blocked: name the thing in `DEVIATIONS`.
 
+Long commands. Start the check suite once. If it may outlast the foreground
+limit, start it in the background with its output in a log named for the
+package (`check-<issue>.log`) and its exit code appended (`; echo "rc=$?"`),
+then wait for the harness's completion notification. Never write a polling loop
+to wait for a process. Never use `pgrep -f`, `pkill -f` or `killall`. Stop only
+process ids you started. Use the port the lead gave you for any dev server or
+e2e run.
+
 Before reporting, update the PR body with a section that lists each
 acceptance criterion of the issue, one line each: met or not met, plus the
 command, test name or `file:line` that shows it. No pasted output. A fix
@@ -141,6 +149,14 @@ commit. A non-zero exit is a must-fix finding, regardless of what the two
 review passes found. A failure that comes from the reviewer's environment (a
 missing tool, no network) is not a finding: rerun it once in a clean setup
 before reporting it.
+
+Long commands. Start the check suite once. If it may outlast the foreground
+limit, start it in the background with its output in a log named for the
+package (`check-<issue>.log`) and its exit code appended (`; echo "rc=$?"`),
+then wait for the harness's completion notification. Never write a polling loop
+to wait for a process. Never use `pgrep -f`, `pkill -f` or `killall`. Stop only
+process ids you started. Use the port the lead gave you for any dev server or
+e2e run.
 
 Backing rules: the reviewer reports only what it can back up. A finding it
 cannot confirm from the code or the issue text is at most should-fix, never

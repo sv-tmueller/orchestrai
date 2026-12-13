@@ -54,6 +54,13 @@ Then:
 - Implement with TDD. Run the full check suite from AGENTS.md "Useful commands"
   before reporting. Record each check command and its exit code for the CHECKS
   line.
+- Long commands. Start the check suite once. If it may outlast the foreground
+  limit, start it in the background with its output in a log named for the
+  package (`check-<issue>.log`) and its exit code appended (`; echo "rc=$?"`),
+  then wait for the harness's completion notification. Never write a polling loop
+  to wait for a process. Never use `pgrep -f`, `pkill -f` or `killall`. Stop only
+  process ids you started. Use the port the lead gave you for any dev server or
+  e2e run.
 - Commits and style per AGENTS.md. Push after each green step.
 - On a fix round, fix exactly the numbered findings you were given. If a
   finding is wrong, say so in your report instead of silently skipping it.
