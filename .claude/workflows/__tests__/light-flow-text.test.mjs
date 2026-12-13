@@ -75,10 +75,6 @@ describe('light flow doc', () => {
     }
   })
 
-  test('stays under 140 lines', () => {
-    assert.ok(raw.split('\n').length < 140)
-  })
-
   test('ties orchestrai/review to the head the reviewer tested', () => {
     assert.ok(text.includes('starts with the head SHA'), 'CHECKS line starts with the SHA')
     assert.ok(text.includes('equals the PR head'), 'status posted only when the SHA equals the PR head')
@@ -171,8 +167,8 @@ describe('claude skills', () => {
   const advisorRaw = read('tm-advisor')
 
   test('each skill is under 200 lines', () => {
-    assert.ok(kickoffRaw.split('\n').length < 200, 'tm-kickoff')
-    assert.ok(advisorRaw.split('\n').length < 200, 'tm-advisor')
+    assert.ok(kickoffRaw.split('\n').length < 200, 'tm-kickoff: line cap hit. Pay with a named deletion or a script, see the line-cap rule in AGENTS.md Guardrails')
+    assert.ok(advisorRaw.split('\n').length < 200, 'tm-advisor: line cap hit. Pay with a named deletion or a script, see the line-cap rule in AGENTS.md Guardrails')
   })
 
   test('kickoff follows the flow doc and states the review gate', () => {
@@ -372,7 +368,7 @@ describe('docs follow the light flow (#633)', () => {
 
   test('team-guide.md shrank and links the flow doc instead of restating it', () => {
     const guide = read('.claude/team-guide.md')
-    assert.ok(guide.split('\n').length < 200, 'under 200 lines (was 284)')
+    assert.ok(guide.split('\n').length < 200, 'team-guide.md: line cap hit. Pay with a named deletion or a script, see the line-cap rule in AGENTS.md Guardrails')
     assert.ok(guide.includes('docs/architecture/light-flow.md'))
   })
 

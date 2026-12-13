@@ -56,3 +56,21 @@ test('the CLAUDE.md paragraph that names Useful commands also names AGENTS.md', 
   assert.ok(paragraph, 'no CLAUDE.md paragraph names "Useful commands"')
   assert.ok(paragraph.includes('AGENTS.md'), 'that paragraph does not name AGENTS.md')
 })
+
+test('AGENTS.md Guardrails states the payment rule for a file with a line-cap test', () => {
+  const m = agents.match(/^## Guardrails\n([\s\S]*?)(?=^## |(?![\s\S]))/m)
+  assert.ok(m, 'AGENTS.md has no "## Guardrails" heading')
+  const rule = m[1].replace(/\s+/g, ' ')
+  for (const part of [
+    'line-cap test',
+    '`Pays with:`',
+    'deletes',
+    'script',
+    'does not name',
+    '`NEEDS_CONTEXT`',
+    'line arithmetic',
+    "owner's decision",
+  ]) {
+    assert.ok(rule.includes(part), `the Guardrails rule is missing "${part}"`)
+  }
+})
