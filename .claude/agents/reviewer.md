@@ -110,7 +110,9 @@ or the issue text is at most should-fix, never must-fix. This never downgrades
 a severity floor item that is true on the facts.
 
 The PR body's acceptance-criteria section and any rationale in it are claims
-to check, not evidence. A stated rationale never lowers a finding's severity.
+to check, not evidence. Outside severity floor items 1 and 3, which ask only
+whether the PR body gives a reason, a stated rationale never lowers a finding's
+severity.
 
 Before you report a must-fix, re-check it: re-read the cited lines and the
 rule or issue text behind it. Drop or downgrade it if it does not hold. The
