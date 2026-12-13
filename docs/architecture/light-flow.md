@@ -45,18 +45,18 @@ dispatches a developer with no plan.
 ## Kickoff
 
 Up to 3 packages run at once. When one finishes, the next queued one starts. A
-package sharing a non-test file with a running one waits until it ships (test
-files do not count). The lead sizes an unsized issue itself; only L and XL go to
-the architect. A blocked issue starts in the same run once #N merges. Per issue:
+package sharing a non-test file with a running one waits until that one has
+merged, parked, or is left for a human merge (test files do not count). The lead
+sizes an unsized issue itself; only L and XL go to the architect. A blocked
+issue starts in the same run once its blocker merges. Per issue:
 
 1. Label `in-progress`. Dispatch the developer with the issue number. Where the
    repo's check suite starts a server, every developer and reviewer dispatch
    names a port (`20000 + <issue number>`) and a log name (`check-<issue>.log`)
    of the package's own. A report with a `STATUS:` or `VERDICT:` line is final,
    even when the harness says the seat is still waiting on background work.
-2. The developer works in its own worktree with TDD, runs the full check
-   suite, pushes, opens a draft PR, and reports `STATUS`, `PR`, `CHECKS`,
-   `NOTES`.
+2. The developer works in its own worktree with TDD, runs the full check suite,
+   pushes, opens a draft PR, and reports `STATUS`, `PR`, `CHECKS`, `NOTES`.
 3. Run the review gate (next section).
 4. Reviewer verdict. `APPROVE`: ship. `CHANGES_REQUESTED`: a fresh developer
    fixes the must-fix findings, then a scoped re-review (the open findings plus

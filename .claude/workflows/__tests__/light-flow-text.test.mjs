@@ -527,14 +527,16 @@ describe('packages that share a non-test file do not run together (#684)', () =>
   test('the flow doc queues a package that shares a non-test file with a running one', () => {
     const doc = flat('docs/architecture/light-flow.md')
     assert.ok(doc.includes('Up to 3 packages run at once'), 'the 3-at-once wording stays')
-    assert.match(doc, /(shares|sharing) a non-test file[^.]*with a running (one|package)[^.]*waits until[^.]*ships/)
+    assert.match(doc, /(shares|sharing) a non-test file[^.]*with a running one[^.]*waits until that one has merged, parked, or is left for a human merge/)
+    assert.ok(!doc.includes('waits until it'), '"it" can read as the waiting package')
+    assert.ok(doc.includes('once its blocker merges'), 'the blocker is named, not #N')
     assert.match(doc, /test files do not count/i)
   })
 
   test('the kickoff skill queues it too, reads the files from each Approach, and lets a missing bullet run', () => {
     const kickoff = flat('.claude/skills/tm-kickoff/SKILL.md')
     assert.ok(kickoff.includes('Run up to 3 packages at once'), 'the 3-at-once wording stays')
-    assert.match(kickoff, /shares a non-test file[^.]*with a running (one|package)[^.]*waits until[^.]*ships/)
+    assert.match(kickoff, /(shares|sharing) a non-test file[^.]*with a running one[^.]*waits until that one has merged, parked, or is left for a human merge/)
     assert.match(kickoff, /each Approach's files expected to change/)
     assert.match(kickoff, /test files do not count, judged by path/)
     assert.match(kickoff, /No such bullet, no wait/)
