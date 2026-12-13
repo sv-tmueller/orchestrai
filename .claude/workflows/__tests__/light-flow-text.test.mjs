@@ -106,7 +106,7 @@ describe('light flow doc', () => {
     assert.ok(text.includes('`lsof -a -d cwd -p <pid>`'))
     assert.ok(text.includes('by process id'))
     assert.ok(text.includes('never by name pattern'))
-    assert.match(text, /still `locked`[^.]*is unlocked/)
+    assert.match(text, /clean wave worktree with HEAD on origin[^.]*still `locked`[^.]*is unlocked/)
     assert.match(text, /never the main worktree/)
     assert.match(text, /removes? every[^.]*`\.claude\/worktrees\/agent-\*`[^.]*on origin[^.]*without force/)
   })
@@ -248,7 +248,7 @@ describe('claude skills', () => {
     assert.ok(kickoff.includes('git worktree prune'))
     assert.match(
       kickoff,
-      /remove each `\.claude\/worktrees\/agent-\*` worktree[^.]*HEAD commit is on origin[^.]*no uncommitted changes/,
+      /remove each `\.claude\/worktrees\/agent-\*` worktree[^.]*with HEAD on origin[^.]*no uncommitted changes/,
       'the prune removes each clean agent worktree that is on origin'
     )
     assert.ok(kickoff.includes('git branch -r --contains <sha>'))
@@ -286,7 +286,13 @@ describe('claude skills', () => {
     )
     assert.ok(section.includes('wave branch on origin'), 'detached HEAD belongs by wave branch')
     assert.ok(section.includes('git worktree unlock'), 'a locked wave worktree is unlocked')
-    assert.match(section, /still `locked`[^.]*is unlocked/)
+    assert.match(
+      section,
+      /A clean wave worktree with HEAD on origin still `locked` is unlocked/,
+      'only a clean wave worktree on origin is unlocked'
+    )
+    assert.ok(section.includes('stop each in a wave worktree'), 'the stop covers wave worktrees only')
+    assert.ok(section.includes('For each pid from `ps -eo pid=`, read its cwd'), 'pids from ps, cwd from readlink or lsof')
     assert.ok(section.indexOf('git worktree unlock') < section.indexOf('git worktree prune'), 'unlock before prune')
   })
 
