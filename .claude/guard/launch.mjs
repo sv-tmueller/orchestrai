@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { openGuardSession } from './policy.mjs'
 
@@ -27,7 +27,7 @@ export function readerRunner(credential, spawn = spawnSync) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)) {
   try {
     if (process.argv.length !== 2) throw new Error()
     checkStartup({

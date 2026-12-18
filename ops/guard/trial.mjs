@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { accessSync, constants, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const workspace = '/var/lib/orchestrai-trial'
@@ -72,6 +72,6 @@ async function probe() {
   console.log('GitHub refused worker administration')
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)) {
   probe().catch(() => { console.error('Trial failed or inconclusive'); process.exitCode = 1 })
 }

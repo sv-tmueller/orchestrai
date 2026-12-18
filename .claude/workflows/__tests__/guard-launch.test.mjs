@@ -30,7 +30,10 @@ test('reader starts gh with isolated credentials and configuration', t => {
   })(['api', 'user'])
 })
 
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { validateDisposable, refusal } from '../../../ops/guard/trial.mjs'
 
 test('trial binds its independent disposable identity and classifies only permission refusals', () => {
@@ -57,5 +60,17 @@ test('fresh oneshot gate and worker have isolated credentials and fixed entry po
       assert.match(unit, /^Requires=orchestrai-check.service$/m)
       assert.match(unit, /^After=orchestrai-check.service$/m)
     }
+  }
+})
+
+test('a symlinked service entry cannot silently skip argument rejection', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'guard-unit-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const entry of ['../../guard/launch.mjs', '../../../ops/guard/trial.mjs']) {
+    const link = join(dir, entry.split('/').at(-1))
+    symlinkSync(new URL(entry, import.meta.url), link)
+    const result = spawnSync(process.execPath, [link, 'unexpected'], { encoding: 'utf8', env: {} })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /Guard startup refused|Trial failed or inconclusive/)
   }
 })
