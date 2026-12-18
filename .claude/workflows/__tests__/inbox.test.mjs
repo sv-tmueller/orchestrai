@@ -152,3 +152,7 @@ test('PRs stay held and retry skips closed issues', t => {
 test('closure needs a separate yes after integration', () => {
   assert.match(fs.readFileSync(skill,'utf8'), /separate yes for this exact list/i)
 })
+test('skill carries reviewed evidence into a later session', () => {
+  const guide = fs.readFileSync(skill,'utf8')
+  for (const phrase of ['private receipt','outside the repository','absolute path','read docs/later.md']) assert.ok(guide.includes(phrase))
+})
