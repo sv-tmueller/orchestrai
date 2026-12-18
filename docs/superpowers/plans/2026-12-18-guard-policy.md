@@ -1,7 +1,8 @@
 # Guard policy implementation plan
 
 Use Superpowers executing-plans, Native, one general-purpose developer.
-Review base: 9fe2a181bb896f5cf0ef47a622f5bfd03c8db20e
+Branch start: 9fe2a181bb896f5cf0ef47a622f5bfd03c8db20e
+Review base: 88ebea376c5d475b50124319a4d2976365f7cfe0
 
 [Design](../specs/2026-12-18-guard-policy-design.md). First of two plans.
 This plan covers the policy decision. The second covers the trusted

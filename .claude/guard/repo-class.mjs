@@ -13,9 +13,9 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+import { localProfiles, nodeStateLocal } from './repo-state.mjs'
+export { defaultStateDir } from './repo-state.mjs'
 
 import { evaluate, gatherFacts, guarded, parseError } from '../skills/tm-repo-guard/repo-guard.mjs'
 
@@ -249,7 +249,8 @@ function askGitHub({ call, local, stateDir, key, remote, head }) {
   if (!own || info.archived === true) return result('personal-not-set-up', 'github', where)
 
   try {
-    const state = evaluate(gatherFacts(call, info, asked)).state
+    const facts = gatherFacts(call, info, asked, { profiles: localProfiles({ local, stateDir }) })
+    const state = evaluate(facts).state
     return result(state === 'set up' ? 'personal-set-up' : 'personal-not-set-up', 'github', where)
   } catch (err) {
     return result('personal-not-set-up', 'fallback', {
@@ -347,22 +348,6 @@ export function lookupRepoClass({ folder, sessionId, run, local, stateDir }) {
 // Real adapters
 // ---------------------------------------------------------------------------
 
-export function defaultStateDir({ env = process.env, home = homedir() } = {}) {
-  const xdg = env.XDG_STATE_HOME
-  const root = typeof xdg === 'string' && isAbsolute(xdg) ? xdg : join(home, '.local', 'state')
-  return join(root, 'orchestrai')
-}
-
-// A missing file is null. Any other failure throws, and the memory treats it as a miss.
-function readFileOrNull(path) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch (err) {
-    if (err.code === 'ENOENT') return null
-    throw err
-  }
-}
-
 export function nodeRepoClassLocal() {
   return {
     git: (args) => {
@@ -377,19 +362,6 @@ export function nodeRepoClassLocal() {
       if (res.error) throw new Error(`could not run git: ${res.error.message}`)
       return { code: res.status ?? 1, stdout: res.stdout ?? '', stderr: res.stderr ?? '' }
     },
-    read: readFileOrNull,
-    // The folder is private to the owner. A temp file and a rename keep a
-    // reader from ever seeing half a file.
-    write: (path, content) => {
-      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-      const temp = `${path}.${process.pid}.tmp`
-      try {
-        writeFileSync(temp, content, { mode: 0o600 })
-        renameSync(temp, path)
-      } catch (err) {
-        rmSync(temp, { force: true })
-        throw err
-      }
-    },
+    ...nodeStateLocal(),
   }
 }

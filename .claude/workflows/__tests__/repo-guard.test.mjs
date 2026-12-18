@@ -1532,7 +1532,8 @@ describe('collect', () => {
     'api repos/octo/widget-api': json({ private: false, allow_auto_merge: true, allow_squash_merge: true, default_branch: 'main' }),
     'api repos/octo/widget-api/branches/main/protection': json({
       required_status_checks: { strict: false, contexts: ['Unit tests'] },
-      required_pull_request_reviews: {},
+      required_pull_request_reviews: { required_approving_review_count: 0 },
+      allow_deletions: { enabled: false },
       allow_force_pushes: { enabled: false },
       enforce_admins: { enabled: true },
     }),
@@ -1574,6 +1575,19 @@ describe('collect', () => {
     `api repos/octo/${name}/git/trees/main?recursive=1`,
     `api --paginate --slurp repos/octo/${name}/labels?per_page=100`,
   ]
+
+  test('Check reads the machine list once and prints only selected profiles', () => {
+    let reads = 0
+    const state = { stateDir: '/state', local: { read(path) {
+      assert.equal(path, '/state/local-repos.json')
+      reads++
+      return '{"repos":["OCTO/widget-api"]}'
+    } } }
+    const report = render(collect(recordingRunner().run, state))
+    assert.equal(reads, 1)
+    assert.match(report, /octo\/widget-api: set up\n  profile: local/)
+    assert.equal(report.match(/profile:/g).length, 1)
+  })
 
   function recordingRunner(table = responses) {
     const calls = []
@@ -3143,6 +3157,89 @@ describe('runApply', () => {
     ...SET_UP_PROTECTION,
     required_status_checks: { strict: false, contexts: ['Unit tests', 'orchestrai/review'] },
   }
+
+  describe('local Apply', () => {
+    function fixture(over = {}) {
+      const fake = makeFake({ protection: SET_UP_PROTECTION, ...over })
+      const disk = { raw: '{"repos":["other/keep"]}' }
+      const state = { stateDir: '/state', local: {
+        read: () => disk.raw,
+        write: (path, content) => { disk.raw = content },
+      } }
+      const invoke = (...args) => runApply(fake.run, ['widget', ...args], fake.clock, state)
+      return { fake, disk, state, invoke }
+    }
+
+    test('incomplete protection cannot authorize a local mark or replacement PUT', () => {
+      for (const change of [
+        { allow_force_pushes: undefined }, { allow_deletions: {} },
+        { required_pull_request_reviews: {} },
+        { required_status_checks: { strict: false } },
+        { required_status_checks: { strict: false, contexts: 'lint' } },
+      ]) {
+        const { invoke } = fixture({ protection: { ...SET_UP_PROTECTION, ...change } })
+        const preview = invoke('--local')
+        assert.notEqual(preview.code, 0, preview.text)
+        assert.doesNotMatch(preview.text, /confirm token/)
+      }
+    })
+
+    test('mark alone requires a fresh yes, keeps other names and rereads the result', () => {
+      const { fake, disk, invoke } = fixture()
+      const preview = invoke('--local')
+      assert.match(preview.text, /mark .*machine/i)
+      const token = tokenOf(preview.text)
+      assert.ok(token)
+      assert.equal(invoke('--local', '--confirm', 'bad').code, 2)
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
+      const result = invoke('--local', '--confirm', token)
+      assert.equal(result.code, 0, result.text)
+      assert.match(result.text, /set up\n  profile: local/)
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['octo/widget', 'other/keep'])
+      assert.equal(invoke('--local', '--confirm', token).code, 2)
+      assert.match(invoke().text, /nothing to change/)
+      assert.deepEqual(fake.state.writes, [])
+    })
+
+    test('refuses orgs, CI flags and damaged state without a write', () => {
+      const org = fixture({ repo: { owner: { type: 'Organization' } } })
+      assert.equal(org.invoke('--local').code, 2)
+      assert.deepEqual(JSON.parse(org.disk.raw).repos, ['other/keep'])
+      const { invoke, disk, fake } = fixture()
+      for (const flags of [['--local'], []]) {
+        if (!flags.length) disk.raw = '{"repos":["octo/widget"]}'
+        assert.equal(invoke(...flags, '--install', 'npm ci', '--test', 'npm test').code, 2)
+      }
+      for (const raw of ['{', '{"repos":["../bad","other/keep"]}']) {
+        disk.raw = raw
+        assert.notEqual(invoke('--local').code, 0)
+        assert.equal(disk.raw, raw)
+      }
+      assert.deepEqual(fake.state.writes, [])
+    })
+
+    test('stops on mark failure and retries a failed protection PUT with plain Apply', () => {
+      const { fake, state, disk, invoke } = fixture({ protection: REVIEWED_PROTECTION, failPut: fail(500, 'failed') })
+      const token = tokenOf(invoke('--local').text)
+      assert.ok(token)
+      const write = state.local.write
+      state.local.write = () => { throw new Error('disk full') }
+      assert.equal(invoke('--local', '--confirm', token).code, 1)
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
+      assert.deepEqual(fake.state.writes, [])
+      state.local.write = write
+      const failed = invoke('--local', '--confirm', token)
+      assert.equal(failed.code, 1)
+      assert.match(failed.text, /mark remains/)
+      fake.state.failPut = null
+      assert.equal(invoke('--confirm', token).code, 2)
+      const retry = tokenOf(invoke().text)
+      assert.ok(retry)
+      assert.equal(invoke('--confirm', retry).code, 0)
+      assert.deepEqual(fake.state.writes.map(op => op.method), ['PUT', 'PUT'])
+      assert.match(invoke().text, /nothing to change/)
+    })
+  })
 
   describe('plan mode', () => {
     test('prints the changes, the checks, the writes and a token, and only reads', () => {
@@ -6411,4 +6508,38 @@ describe('config dirs', () => {
       })
     })
   })
+})
+
+test('local protection preserves CI, removes the verdict and skips repo setup', () => {
+  const target = { repo: 'me/demo', branch: 'main' }
+  const facts = baseFacts({
+    profile: 'local', defaultBranch: 'main', pipelineLabels: true,
+    allowAutoMerge: false, allowSquashMerge: false,
+    protection: { ...PROTECTED, requiredChecks: ['lint', 'orchestrai/review'] },
+    ciChecks: ['tests', 'orchestrai/review'],
+  })
+  const writes = buildWrites(target, facts)
+  assert.deepEqual(writes.map(op => op.method), ['PUT'])
+  assert.deepEqual(writes[0].body.required_status_checks.contexts, ['lint'])
+  assert.deepEqual(planChanges(facts).changes, ['stop requiring: orchestrai/review'])
+  const migrated = { ...facts, protection: { ...PROTECTED, requiredChecks: ['lint'] } }
+  assert.deepEqual(buildWrites(target, migrated), [])
+  assert.equal(evaluate(migrated).state, 'set up')
+  const fresh = { ...facts, protection: { kind: 'none' } }
+  assert.deepEqual(buildWrites(target, fresh)[0].body.required_status_checks.contexts, ['tests'])
+  const ready = { ...facts, ...NO_CI }
+  assert.deepEqual(buildWrites(target, ready), [])
+  assert.equal(evaluate(ready).state, 'set up')
+  for (const change of [{ protection: { kind: 'none' } }, { protection: { kind: 'unavailable' } },
+    { protection: { ...PROTECTED, enforceAdmins: false } }, { defaultBranch: null }]) {
+    assert.notEqual(evaluate({ ...ready, ...change }).state, 'set up')
+  }
+})
+
+test('unknown local protection never counts as verified', () => {
+  for (const protection of [{ kind: 'unknown' }, { ...PROTECTED, requiredChecks: undefined },
+    { ...PROTECTED, strict: undefined }]) {
+    const facts = baseFacts({ ...NO_CI, profile: 'local', defaultBranch: 'main', protection })
+    assert.equal(evaluate(facts).state, 'blocked')
+  }
 })
