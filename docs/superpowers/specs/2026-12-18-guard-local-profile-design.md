@@ -1,147 +1,111 @@
-# Guard local profile: design
+# Guard local profile
 
 Date: 2026-12-18
-Status: draft, waiting for approval one
-Milestone: Local flow (`docs/milestone.md`), plan 1
-Brief: `docs/superpowers/specs/2026-12-18-local-flow-rework-brief.md`, sections 5.5 and 5.6
-Size: a small change, about one old `size:M` issue. Short design, no builder check.
+Status: revised draft, waiting for approval one
+Milestone: Local flow, plan 1
+Brief: [Local flow, sections 5.5 and 5.6](2026-12-18-local-flow-rework-brief.md)
 
 ## Why
 
-The guard calls a personal repo "set up" only when `/tm-repo-guard` has
-nothing left to change: branch protection, the `orchestrai/review` check, auto
-merge, squash merge, the flow labels, and CI where the repo has tests. A
-local-flow repo wants the branch protection and nothing else. Today such a
-repo is "not set up". The day the guard's hook is wired, every write in an
-unattended session there is refused, and `apply` puts the old-flow extras
-back.
+Thomas tries each plan on its branch. Only the milestone gets a PR to
+`main`. Nothing posts `orchestrai/review` on that PR. Requiring it blocks
+the merge. The guard must let Thomas remove that requirement once and
+keep the repo protected on later runs.
+
+Today Check can pass without flow labels. Apply creates them anyway and
+plans protection as if they were present. Both paths need the local profile.
 
 ## Done means
 
-- [ ] `apply <repo> --local` shows a plan with protection items only. On
-      confirm it marks the repo local on this machine and writes the
-      protection. It writes no label, no auto merge or squash setting and no
-      CI pull request.
-- [ ] In the local profile `orchestrai/review` is never required. Where it is
-      required today, the plan lists it as "stop requiring".
-- [ ] A marked repo with CI checks keeps them required. A marked repo with
-      tests and no CI gets none and is not "needs CI first".
-- [ ] After the confirm run, check shows the repo as `set up` with a
-      `profile: local` line, and `apply <repo>` says there is nothing to
-      change.
-- [ ] `lookupRepoClass` answers `personal-set-up` for a marked repo that has
-      protection only, and `personal-not-set-up` for the same repo unmarked.
-- [ ] A mark file that is missing, unreadable or malformed counts as no mark.
-- [ ] An unmarked repo behaves as before. Every existing test passes without
-      an edit, except the skill-text test for the new sentences.
-- [ ] The skill text says what `--local` does.
+- [ ] On an owned, active personal repo, `apply <repo> --local` previews
+      only the missing machine mark and default branch protection changes.
+      A mark alone needs confirmation and makes no GitHub write.
+- [ ] A fresh Check and class lookup require verified protection even with
+      a mark. Missing, blocked or unreadable protection never passes.
+- [ ] Keep existing required checks and add detected CI checks. Always
+      exclude `orchestrai/review`, even with old labels. Tests alone never
+      trigger CI setup. Leave labels and merge settings untouched.
+- [ ] A stale or wrong token writes nothing. A failed mark write stops
+      before GitHub. A failed protection write reports failure and allows
+      a retry. Organization repos cannot be marked.
+- [ ] After success, Check shows `profile: local` and `set up`. A fresh
+      lookup returns `personal-set-up`. Plain Apply has nothing to change.
+- [ ] Unmarked repos keep today's behaviour. The skill explains the flag,
+      confirmation and the need to mark each machine.
 
 ## Not now
 
-- The enforce list and the hook. Nothing calls the guard yet, and this plan
-  does not change that.
-- A command to remove the mark. Edit the file by hand.
-- Carrying the mark between machines. Each machine is marked once.
-- Checking or setting "merge commits allowed" (brief, decision 10).
-- Removing labels, auto merge or squash merge from a repo that has them.
-- `NEW-PROJECT-SETUP.md` and `README.md` (plan 2 in the brief).
-- Any change to `decide.mjs` or the rule groups.
+No hook, enforce list, rule changes, workflow installation, merge method
+changes, migration between machines or command to remove the mark.
+Leave setup docs and the advisor until after the game trial.
 
-## Must never happen
+## What the mark means
 
-- A mark makes a repo count as set up without branch protection on its
-  default branch.
-- A read error on the mark file loosens anything.
-- An organization repo gets marked. `apply` already refuses those.
+Thomas picked a per-machine list. It selects a profile. It grants no
+permission and cannot prove protection. A shell running as the same user
+can edit it. This trial leaves the milestone's protected enforce list
+requirement open. Keep enforcement off until that requirement is met.
 
-## Constraints
+Use `local-repos.json` in the guard's existing state directory. Share the
+path and file helpers without importing the class lookup into the CLI.
+Use the injected state directory in lookup and in tests. Match GitHub's
+canonical `full_name` in lower case, including after a rename redirects
+an old remote. Store sorted, unique names as `{"repos":["owner/name"]}`.
 
-- `planChanges` stays the one rule for check, apply and the class lookup.
-- The script writes only after the owner's yes and the confirm token. The
-  mark is part of the plan the token covers.
-- Zero dependencies. Tests run against fixtures, never against GitHub.
-- `.claude/` changes land in this repo first (template-first).
+A missing file means an empty list. An unreadable file, invalid JSON or
+any invalid owner/name entry means no marks for reads. Refuse to replace
+a damaged or unreadable list. Preserve other entries on a confirmed add.
+Use the existing private temporary file and rename pattern.
 
-## Approaches
+## One protection rule
 
-1. **A list file in the guard's state folder. Picked by Thomas.** Outside the
-   repo and every config folder, next to the class lookup's own memory. No
-   GitHub write. An unmarked machine sees "not set up", the strict side.
-   Cost: each machine is marked once, and an agent with a shell could write
-   the file until the later deny group for guard settings exists.
-2. **A topic on the GitHub repo.** Both machines see it and it comes with a
-   read the lookup already makes. Dropped: setting it is a GitHub write that
-   needs a new guard rule, and it keeps one more thing on GitHub.
-3. **Wait for the hook's enforce list.** Dropped: the hook is a later batch,
-   and building its list here widens the plan.
+Check, Apply, its final reread and a fresh lookup use the same profile
+and `planChanges`. Default to `full`. Check reads the list once per run.
+Lookup keeps today's session cache. Start a new session after changing
+the mark, default branch or protection to get a fresh answer.
 
-## Design
+For `local`, require a known default branch and a present protection rule.
+Require PRs, enforce the rule for admins, forbid force pushes and deletion,
+require zero approvals and leave the up-to-date requirement off. Keep the
+existing refusal for writes that could reset signed commit protection.
+Never infer success from an empty list of GitHub writes.
 
-**The mark.** `local-repos.json` in the state folder (`defaultStateDir()`:
-`~/.local/state/orchestrai`, or under `XDG_STATE_HOME`). Content:
-`{ "repos": ["owner/name"] }`, lower case, sorted, the same shape as
-`organization-repos.json`. Only the confirm run of `apply --local` writes it.
+Use the union of currently required names and the existing PR-based CI
+detection. Remove only the exact name `orchestrai/review` from both sources.
+Show its removal in the plan. A skipped job or ten drafts cannot prove a
+check was retired. Thomas removes obsolete requirements by hand. A new
+workflow with no observed checks and no required names cannot be detected
+from PR history alone. Show that limit in the skill.
 
-**The profile.** A fact `profile` with the value `local` or `full`. `full` is
-today's behaviour and the default. With `local`, `planChanges`:
+Skip the verdict layer, short-track flags and CI setup. Reject `--install`
+and `--test` even when the mark selected the profile. Skip label writes
+and the settings PATCH explicitly in `buildWrites`. Keep the mark separate
+from protection changes so it can never trigger a protection PUT.
 
-- keeps every protection item as it is today: PR required, no approving
-  review, force pushes off, deletion off, applies to admins, up to date off;
-- requires the repo's own CI checks and nothing else, whatever labels exist;
-- never answers "needs CI";
-- lists no auto merge and no squash merge change, and raises no short-track
-  flag.
+## Confirm and recover
 
-`buildWrites` then has no label writes and no repo settings write, only the
-protection write when a protection item differs.
+Plan mode only reads. Show the mark separately, even when it is the only
+action. Bind the token to the target, branch, profile, pending mark and
+exact GitHub writes. Recompute before either write. Keep full-profile
+tokens unchanged. The skill asks for the owner's yes before confirmation.
 
-**Apply.** `apply <repo> --local` plans with the local profile even when the
-machine is not marked yet. When it is not, the plan has one more line, "mark
-as local on this machine", and that line counts as a change: a repo that
-already matches still gets a token, so a second machine can be marked. The
-confirm token covers the profile and the mark. The confirm run writes the
-mark first, then the GitHub writes. On a marked repo, `apply <repo>` without
-the flag uses the local profile too. `--install` and `--test` with the local
-profile are a usage error, as they are today for a repo that needs no CI.
+Write the mark first. If GitHub fails, report that the mark remains and
+return failure. Plain Apply now retries with the local profile. Re-read
+the stored profile and actual protection before reporting success.
 
-**Check.** Reads the mark list once and evaluates each repo with its profile.
-A local repo gets one more output line, `profile: local`. Output for other
-repos does not change.
+## Trial
 
-**Class lookup.** `lookupRepoClass` reads the mark list from its `stateDir`
-and passes the profile into the same evaluation. The class names do not
-change. The answer is remembered per session as today, so a mark set during
-a session shows in the next one.
+Use fixtures and the existing zero-dependency test runner. For the same
+protected repo with auto merge off, verify that a fresh lookup fails
+without the mark and passes with it. Then remove protection and verify
+that the marked repo fails again.
 
-**Skill text.** `tm-repo-guard/SKILL.md` gets the `--local` flag in the apply
-section and in its description line.
+From the plan branch, preview without changing GitHub.
 
-## Calls I made
-
-- The file name, its shape, and the flag name `--local`.
-- A mark with nothing else to change still needs a yes and a token.
-- The mark is written before the GitHub writes. If those fail, a second run
-  finishes the job.
-- The local profile leaves existing labels, auto merge and squash merge
-  alone.
-- `superpowers:writing-skills` is loaded for the skill text edit, but its
-  pressure-test loop is not run for a few usage sentences.
-
-## Left to the builder
-
-- Where the mark functions live. Both `repo-guard.mjs` and `repo-class.mjs`
-  need them, and `repo-class.mjs` already imports the other, so no cycle.
-- How the profile reaches `planChanges`: a field on the facts or a parameter.
-- The exact wording of the new plan and output lines.
-
-## How to try it
-
-From a checkout of the plan branch, plan mode only reads:
-
-```
+```sh
 node .claude/skills/tm-repo-guard/repo-guard.mjs apply orchestrai --local
 ```
 
-It should list "stop requiring: orchestrai/review" and the mark line, with no
-label, auto merge, squash or CI line. The installed plugin copy does not have
-the flag until the milestone reaches `main`.
+If only the old verdict and the machine mark need changing, expect two
+actions. Stop requiring `orchestrai/review` and mark this machine. Check
+that every other required name remains in the proposed protection.
