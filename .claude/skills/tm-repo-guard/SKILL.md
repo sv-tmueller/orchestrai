@@ -36,6 +36,17 @@ file either: the bypass default is the owner's switch.
 
 ## `apply <repo>`: change one repo
 
+For local flow, preview with `apply <repo> --local`. Show the machine mark
+and protection changes. Ask for the owner's yes even for a mark alone.
+After that yes, use `apply <repo> --local --confirm <token>`. Mark each machine
+that runs the guard. Start a fresh session for a new class lookup. Plain
+Apply uses the stored profile and can retry a failed protection write.
+
+Local protection keeps required checks and adds CI seen on PRs. It removes
+`orchestrai/review`. A new workflow with no observed or required checks is
+invisible to PR history. Remove obsolete checks by hand. Local Apply skips
+labels, merge settings and CI installation. Omit `--install` and `--test`.
+
 1. Run plan mode, with the repo exactly as the user typed it (`name` or
    `owner/name`). It only reads. If the command already carries `--confirm` and a token,
    leave both out: plan mode always runs first.

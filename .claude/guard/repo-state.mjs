@@ -21,6 +21,15 @@ function readFileOrNull(path) {
 export function nodeStateLocal() {
   return {
     read: readFileOrNull,
+    withLock(path, update) {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+      mkdirSync(path, { mode: 0o700 })
+      try {
+        return update()
+      } finally {
+        rmSync(path, { recursive: true })
+      }
+    },
     // The folder is private to the owner. A temp file and a rename keep a
     // reader from ever seeing half a file.
     write: (path, content) => {
@@ -59,4 +68,18 @@ export function localProfiles(state) {
   } catch {
     return new Set()
   }
+}
+
+export function addLocalRepo(state, name) {
+  if (!state || !validRepoName(name)) throw new Error('invalid local mark target')
+  const path = join(state.stateDir, 'local-repos.json')
+  const update = () => {
+    const repos = readLocalRepos(state)
+    const key = name.toLowerCase()
+    if (repos.has(key)) throw new Error('local mark changed since preview')
+    repos.add(key)
+    state.local.write(path, JSON.stringify({ repos: [...repos].sort() }) + '\n')
+  }
+  if (state.local.withLock) state.local.withLock(path + '.lock', update)
+  else update()
 }

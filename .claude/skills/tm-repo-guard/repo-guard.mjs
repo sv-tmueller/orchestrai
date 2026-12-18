@@ -52,7 +52,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { localProfiles, machineState } from '../../guard/repo-state.mjs'
+import { addLocalRepo, localProfiles, machineState, readLocalRepos } from '../../guard/repo-state.mjs'
 import { pathToFileURL } from 'node:url'
 
 // ---------------------------------------------------------------------------
@@ -962,10 +962,10 @@ function canonical(value) {
 
 // Covers the exact bodies, so a confirm run can only write the plan that was
 // shown. Any change in between (a new PR, a setting flipped by hand) changes it.
-export function confirmToken(target, ops, ci) {
+export function confirmToken(target, ops, ci, profile) {
   // Left out when absent: canonical(undefined) is the string "undefined", which
   // would change every token for a plan without CI.
-  const body = { repo: target.repo, branch: target.branch, ops, ...(ci ? { ci } : {}) }
+  const body = { repo: target.repo, branch: target.branch, ops, ...(ci ? { ci } : {}), ...(profile ?? {}) }
   const text = canonical(body)
   return createHash('sha256').update(text).digest('hex').slice(0, 12)
 }
@@ -1126,7 +1126,7 @@ export function render({ login, entries }) {
 const NAME_PART = /^[A-Za-z0-9_.-]+$/
 const validPart = (p) => NAME_PART.test(p) && !p.startsWith('-') && !p.startsWith('.')
 
-const USAGE = 'usage: repo-guard.mjs apply <repo> [--install <cmd> --test <cmd>] [--confirm <token>]'
+const USAGE = 'usage: repo-guard.mjs apply <repo> [--local] [--install <cmd> --test <cmd>] [--confirm <token>]'
 
 // Line breaks and the characters YAML does not allow at all (the C0 and C1
 // controls, U+FFFE, U+FFFF, a lone surrogate) would break the one-line `run:`
@@ -1135,12 +1135,15 @@ const USAGE = 'usage: repo-guard.mjs apply <repo> [--install <cmd> --test <cmd>]
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffe\uffff\ud800-\udfff]/u
 
 function parseApplyArgs(argv) {
+  let local = false
   let confirm = null
   const commands = { '--install': null, '--test': null }
   const repos = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--confirm') {
+    if (a === '--local' && !local) {
+      local = true
+    } else if (a === '--confirm') {
       const value = argv[i + 1]
       if (confirm !== null || value === undefined || value.startsWith('-')) return { error: `${USAGE} (--confirm needs one token)` }
       confirm = value
@@ -1167,7 +1170,7 @@ function parseApplyArgs(argv) {
   const parts = repos[0].split('/')
   if (parts.length > 2 || !parts.every(validPart)) return { error: `refusing: invalid repo name: ${repos[0]}` }
   return {
-    confirm,
+    confirm, local,
     install: commands['--install'],
     test: commands['--test'],
     owner: parts.length === 2 ? parts[0] : null,
@@ -1219,9 +1222,10 @@ export function opText(op) {
   return `${op.method} ${op.path}${name === null ? '' : ` (${name})`}`
 }
 
-export function planText(target, plan, ops, token, ci) {
-  const labelsOnly = !ci && plan.changes.length === 0
+export function planText(target, plan, ops, token, ci, profile) {
+  const labelsOnly = !profile && !ci && plan.changes.length === 0
   const lines = [`${target.repo}: ${labelsOnly ? 'labels to create or fix' : 'not set up'} (default branch ${target.branch})`]
+  if (profile?.pendingMark) lines.push('mark this machine for the local profile')
   if (ci) lines.push(...ciText(ci))
   const labelOps = ops.filter((op) => labelOpName(op) !== null)
   if (labelOps.length > 0) {
@@ -1632,7 +1636,7 @@ export const SYSTEM_CLOCK = {
   },
 }
 
-export function runApply(run, argv, clock = SYSTEM_CLOCK) {
+export function runApply(run, argv, clock = SYSTEM_CLOCK, state) {
   const args = parseApplyArgs(argv)
   if (args.error) return { code: 2, text: `${args.error}\n` }
 
@@ -1660,6 +1664,15 @@ export function runApply(run, argv, clock = SYSTEM_CLOCK) {
     return readFailure(err.message)
   }
 
+  let marked
+  try {
+    const profiles = args.local ? readLocalRepos(state) : localProfiles(state)
+    marked = profiles.has(facts.fullName.toLowerCase())
+  } catch (err) {
+    return readFailure(`local profile list: ${err.message}`)
+  }
+  const profile = args.local || marked ? { profile: 'local', pendingMark: !marked } : null
+  if (profile) facts.profile = 'local'
   const target = { repo: facts.fullName, branch: facts.defaultBranch }
   const plan = planChanges(facts)
   if (plan.blocked) return refusal(`${target.repo} is blocked: ${plan.blocked}`)
@@ -1668,16 +1681,28 @@ export function runApply(run, argv, clock = SYSTEM_CLOCK) {
     return { code: 2, text: `${USAGE} (--install and --test apply only to a repo that needs CI)\n` }
   }
   const ops = buildWrites(target, facts)
-  if (ops.length === 0) return { code: 0, text: `${target.repo}: set up, nothing to change\n` }
+  if (ops.length === 0 && !profile?.pendingMark) {
+    if (profile && args.confirm !== null) return { code: 2, text: 'plan changed since it was shown, nothing written\n' }
+    return { code: 0, text: `${target.repo}: set up, nothing to change\n` }
+  }
   const signed = signedCommitsRefusal(target, facts, ops)
   if (signed) return signed
-  const token = confirmToken(target, ops)
-  if (args.confirm === null) return { code: 0, text: planText(target, planChanges(factsAfterApply(facts)), ops, token) }
+  const token = confirmToken(target, ops, undefined, profile)
+  if (args.confirm === null) return { code: 0, text: planText(target, planChanges(factsAfterApply(facts)), ops, token, undefined, profile) }
   if (args.confirm !== token) return { code: 2, text: 'plan changed since it was shown, nothing written\n' }
 
   const lines = []
+  if (profile?.pendingMark) {
+    try {
+      addLocalRepo(state, facts.fullName)
+      lines.push('marked this machine for the local profile')
+    } catch (err) {
+      return { code: 1, text: `could not save local mark: ${err.message}\n` }
+    }
+  }
   const failed = writeOps(writeGuarded(run, target), ops, lines)
-  return rereadAndReport(call, login, target, lines, failed)
+  if (failed && profile) lines.push('local mark remains; retry with plain Apply')
+  return rereadAndReport(call, login, target, lines, failed, profile ? state : undefined)
 }
 
 // Writes the ops in order and stops at the first failure. Returns whether it
@@ -1708,9 +1733,13 @@ function writeOps(write, ops, lines, alreadyDone = () => false) {
 
 // Re-reads through the read guard so the printed state is what GitHub holds.
 // The exit code is 0 only when no write failed and the repo reads as set up.
-function rereadAndReport(call, login, target, lines, failed) {
+function rereadAndReport(call, login, target, lines, failed, state) {
   try {
     const after = gatherFacts(call, readRepo(call, target.repo), target.repo)
+    if (state) {
+      if (!readLocalRepos(state).has(after.fullName.toLowerCase())) throw new Error('local mark is missing')
+      after.profile = 'local'
+    }
     const result = evaluate(after)
     lines.push(render({ login, entries: [{ repo: target.repo, facts: after, result }] }).trimEnd())
     return { code: !failed && result.state === 'set up' ? 0 : 1, text: lines.join('\n') + '\n' }
@@ -2109,7 +2138,7 @@ export function main(argv = process.argv.slice(2)) {
       process.stdout.write((printed ? '\n' : '') + renderConfigDirs(config))
       if (failed || config.failed) process.exitCode = 1
     } else if (argv[0] === 'apply') {
-      const out = runApply(ghRunner, argv.slice(1))
+      const out = runApply(ghRunner, argv.slice(1), SYSTEM_CLOCK, machineState())
       process.stdout.write(out.text)
       process.exitCode = out.code
     } else if (argv[0] === 'statuses') {

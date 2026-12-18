@@ -3157,6 +3157,75 @@ describe('runApply', () => {
     required_status_checks: { strict: false, contexts: ['Unit tests', 'orchestrai/review'] },
   }
 
+  describe('local Apply', () => {
+    function fixture(over = {}) {
+      const fake = makeFake({ protection: SET_UP_PROTECTION, ...over })
+      const disk = { raw: '{"repos":["other/keep"]}' }
+      const state = { stateDir: '/state', local: {
+        read: () => disk.raw,
+        write: (path, content) => { disk.raw = content },
+      } }
+      const invoke = (...args) => runApply(fake.run, ['widget', ...args], fake.clock, state)
+      return { fake, disk, state, invoke }
+    }
+
+    test('mark alone requires a fresh yes, keeps other names and rereads the result', () => {
+      const { fake, disk, invoke } = fixture()
+      const preview = invoke('--local')
+      assert.match(preview.text, /mark .*machine/i)
+      const token = tokenOf(preview.text)
+      assert.ok(token)
+      assert.equal(invoke('--local', '--confirm', 'bad').code, 2)
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
+      const result = invoke('--local', '--confirm', token)
+      assert.equal(result.code, 0, result.text)
+      assert.match(result.text, /set up\n  profile: local/)
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['octo/widget', 'other/keep'])
+      assert.equal(invoke('--local', '--confirm', token).code, 2)
+      assert.match(invoke().text, /nothing to change/)
+      assert.deepEqual(fake.state.writes, [])
+    })
+
+    test('refuses orgs, CI flags and damaged state without a write', () => {
+      const org = fixture({ repo: { owner: { type: 'Organization' } } })
+      assert.equal(org.invoke('--local').code, 2)
+      assert.deepEqual(JSON.parse(org.disk.raw).repos, ['other/keep'])
+      const { invoke, disk, fake } = fixture()
+      for (const flags of [['--local'], []]) {
+        if (!flags.length) disk.raw = '{"repos":["octo/widget"]}'
+        assert.equal(invoke(...flags, '--install', 'npm ci', '--test', 'npm test').code, 2)
+      }
+      for (const raw of ['{', '{"repos":["../bad","other/keep"]}']) {
+        disk.raw = raw
+        assert.notEqual(invoke('--local').code, 0)
+        assert.equal(disk.raw, raw)
+      }
+      assert.deepEqual(fake.state.writes, [])
+    })
+
+    test('stops on mark failure and retries a failed protection PUT with plain Apply', () => {
+      const { fake, state, disk, invoke } = fixture({ protection: REVIEWED_PROTECTION, failPut: fail(500, 'failed') })
+      const token = tokenOf(invoke('--local').text)
+      assert.ok(token)
+      const write = state.local.write
+      state.local.write = () => { throw new Error('disk full') }
+      assert.equal(invoke('--local', '--confirm', token).code, 1)
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
+      assert.deepEqual(fake.state.writes, [])
+      state.local.write = write
+      const failed = invoke('--local', '--confirm', token)
+      assert.equal(failed.code, 1)
+      assert.match(failed.text, /mark remains/)
+      fake.state.failPut = null
+      assert.equal(invoke('--confirm', token).code, 2)
+      const retry = tokenOf(invoke().text)
+      assert.ok(retry)
+      assert.equal(invoke('--confirm', retry).code, 0)
+      assert.deepEqual(fake.state.writes.map(op => op.method), ['PUT', 'PUT'])
+      assert.match(invoke().text, /nothing to change/)
+    })
+  })
+
   describe('plan mode', () => {
     test('prints the changes, the checks, the writes and a token, and only reads', () => {
       const fake = labeledFake()
