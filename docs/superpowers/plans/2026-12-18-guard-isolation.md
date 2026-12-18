@@ -96,3 +96,25 @@ Check denied access to policy writes and reader secrets without printing
 any secret. Repeat with forged local state. With policy missing, confirm
 a fresh check fails and the worker never starts. Record each result, remove
 the trial services and revoke trial credentials. Leave production off.
+
+## Outcome
+
+The launcher and disposable worker are ready for owner testing. The
+developer pushed both tasks. One reviewer found a symlink invocation
+that returned success without running the check. The regression failed
+before the fix in `63b4431` and passed afterward. No deferred findings.
+
+The worker uses a fresh bare Git repository for each plan branch push.
+The independently configured disposable ID and canonical name must match
+the target. The administration probe addresses the repository by ID.
+The owner must keep the name fixed and restrict both tokens to that repo.
+
+All 4,168 tests passed. Both staged units passed systemd-analyze verify.
+With only the documented runtime files staged, both entry points refused
+unexpected arguments. The reader refused startup without installed policy.
+
+Live acceptance is pending. No accounts, credentials or services were
+installed. No trial branch was pushed to a disposable target. Access
+denials, fresh service execution, forged-state behavior on the VPS and
+unchanged GitHub protection still need the [owner trial](../../operations/guard-isolation.md).
+Production enforcement remains off.

@@ -19,4 +19,3 @@ export function runner(overrides = {}) {
     return { code: answers[key] === null ? 1 : 0, stdout: JSON.stringify(answers[key]), stderr: 'read denied' }
   }
 }
-
