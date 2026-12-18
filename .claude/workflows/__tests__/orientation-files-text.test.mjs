@@ -69,3 +69,27 @@ test('AGENTS.md Guardrails states the payment rule for a file with a line-cap te
     assert.ok(rule.includes(part), `the Guardrails rule is missing "${part}"`)
   }
 })
+
+const readme = readFileSync(join(root, 'README.md'), 'utf8')
+const setup = readFileSync(join(root, 'NEW-PROJECT-SETUP.md'), 'utf8')
+
+test('the local entry point gives installation commands for both hosts', () => {
+  for (const command of [
+    '/plugin marketplace add sv-tmueller/orchestrai',
+    '/plugin install orchestrai@orchestrai',
+    'codex plugin marketplace add sv-tmueller/orchestrai',
+    'codex plugin add orchestrai@orchestrai',
+  ]) assert.ok(readme.includes(command), command)
+})
+
+test('personal setup preserves repo rules and scopes the guard to the machine', () => {
+  for (const rule of [/organization-owned/i, /existing project rules/i,
+    /apply <owner>\/<repo> --local/, /each machine/i, /shared admin/i]) {
+    assert.match(setup, rule)
+  }
+})
+
+test('the local release uses one checked milestone PR and a merge commit', () => {
+  assert.match(readme, /one milestone PR/i)
+  assert.match(readme, /merge commit/i)
+})

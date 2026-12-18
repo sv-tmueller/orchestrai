@@ -1,25 +1,21 @@
 # Milestone: Local flow
 
-Goal: a solo repo can run the local flow with the repo guard on its side.
-Brief: `docs/superpowers/specs/2026-12-18-local-flow-rework-brief.md`.
+Thomas completed the two trials, the guard plan in orchestrai and a feature
+in claudeline-champions. The local workflow is the personal-repo default
+for Claude Code and Codex. The issue pipeline remains available on request.
 
 ## Done means
 
-- [ ] The guard has a local profile: a repo marked local counts as set up
-      with branch protection on `main` and nothing else.
-- [ ] `/tm-repo-guard apply` on a local repo sets protection only: no auto
-      merge, no squash setting, no flow labels, no added CI, no
-      `orchestrai/review` required check.
-- [ ] The local mark lives in the enforce list, outside any file an agent
-      can edit.
-- [ ] Run 1 (this repo) and run 2 (the game) are measured as the brief's
-      section 6, step 5 says.
-- [ ] The rest of the brief's section 5.5 is decided: built as plans in this
-      milestone, or left out.
+- One shared workflow with separate design and plan approvals, one developer,
+  a gated review and an owner keep decision. Obvious low-risk changes use
+  the approved exact-edit shortcut.
+- Local guard setup preserves project CI. Inbox triage saves reviewed lines
+  first and closes issues only after integration and separate confirmation.
+- Release through one checked PR from next to main using a merge commit.
 
 ## Plans
 
-1. Guard: local profile (brief 5.5, plan 1) - planned
-
-Further plans are decided after run 2 in the game (brief section 6, steps 6
-and 7).
+Integrated on next: guard local profile, guard policy decision logic and
+inbox triage. The release plan delivers shared instructions and setup docs.
+Credential isolation and a protected launcher are deferred. With shared
+admin access the guard remains advisory.
