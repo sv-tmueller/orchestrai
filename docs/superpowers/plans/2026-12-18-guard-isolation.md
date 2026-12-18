@@ -34,26 +34,26 @@ start or write after permission is lost.
 
 ### Task 1. Check one owner-selected target
 
-- [ ] Create `.claude/workflows/__tests__/guard-launch.test.mjs`. Use the
+- [x] Create `.claude/workflows/__tests__/guard-launch.test.mjs`. Use the
       policy test's repo 42 fixture. Assert startup fails for an empty list,
       a replaced target, unknown identity, incomplete reads, rejected Edit
       and a missing credential. Check local and full success, a forged mark,
       and injected HOME, GH_HOST, GH_TOKEN, PATH and proxy overrides.
-- [ ] Run `node --test .claude/workflows/__tests__/guard-launch.test.mjs`.
+- [x] Run `node --test .claude/workflows/__tests__/guard-launch.test.mjs`.
       Expect failure before adding `.claude/guard/launch.mjs`.
-- [ ] Implement `checkStartup({policyText, expectedRepo, run})` with
+- [x] Implement `checkStartup({policyText, expectedRepo, run})` with
       openGuardSession. Require an enrolled profile and an enforced allow
       for an Edit. Reject a main push in the fixture. The installed entry
       takes no arguments. Read policy.json and target.json from the fixed
       owner directory `/etc/orchestrai`. Target contains id and name.
       Only the owner binds this target to the trial workspace.
-- [ ] Run absolute `/usr/bin/gh` from a clean directory with an explicit
+- [x] Run absolute `/usr/bin/gh` from a clean directory with an explicit
       environment, fixed github.com host, isolated config and a read-only
       reader credential delivered by systemd. Bound time and output.
       Fail closed without printing child output or secret material. Do
       not run git or read any file from the worker workspace as the reader.
       Compare the CLI preference only in the worker, for display.
-- [ ] Repeat focused tests and `npm test`. Commit and push the plan branch.
+- [x] Repeat focused tests and `npm test`. Commit and push the plan branch.
 
 ### Task 2. Isolate the trial worker
 
