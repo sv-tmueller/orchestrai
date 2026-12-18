@@ -1,3 +1,6 @@
+import { decide } from './decide.mjs'
+import { evaluate, gatherFacts, guarded } from '../skills/tm-repo-guard/repo-guard.mjs'
+
 const validId = id => Number.isSafeInteger(id) && id > 0
 const validName = name => typeof name === 'string' &&
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\/[a-z0-9_][a-z0-9_.-]*$/i.test(name)
@@ -33,4 +36,52 @@ export function parsePolicy(text) {
     }
     return byId ?? null
   }
+}
+
+function read(call, endpoint) {
+  const res = call(['api', endpoint])
+  if (res.code !== 0) throw new Error('trusted read failed: ' + endpoint)
+  return JSON.parse(res.stdout)
+}
+
+function validBranch(name) {
+  return typeof name === 'string' && name.length > 0 && !name.startsWith('-') && !name.endsWith('.') &&
+    !/[\x00-\x20\x7f~^:?*\[\\]/.test(name) && !name.includes('..') && !name.includes('@{') &&
+    name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))
+}
+
+// run belongs to the launcher. It must pin the GitHub host and reader credentials.
+export function openGuardSession({ policyText, expectedRepo, run }) {
+  const lookup = parsePolicy(policyText)
+  if (!validId(expectedRepo?.id) || !validName(expectedRepo.name)) throw new Error('missing trusted target')
+  const call = guarded(run)
+  const info = read(call, 'repos/' + expectedRepo.name)
+  const entry = lookup(info)
+  const repo = info.full_name
+  if (info.id !== expectedRepo.id || repo.toLowerCase() !== expectedRepo.name.toLowerCase() ||
+      info.html_url?.toLowerCase() !== 'https://github.com/' + repo.toLowerCase() || !validBranch(info.default_branch)) {
+    throw new Error('unverified workspace target')
+  }
+  let repoClass = info.owner.type === 'Organization' ? 'organization' : 'personal-not-set-up'
+  if (entry) {
+    if (read(call, 'user')?.login?.toLowerCase() !== info.owner.login.toLowerCase()) throw new Error('unverified personal owner')
+    if (entry.profile === 'full' && [info.allow_auto_merge, info.allow_squash_merge].some(v => typeof v !== 'boolean')) {
+      throw new Error('incomplete merge settings')
+    }
+    const settings = gatherFacts(call, info, repo, { local: entry.profile === 'local', verified: true })
+    if (settings.protection.kind !== 'present') throw new Error('cannot verify branch protection')
+    if (evaluate(settings).state === 'set up') repoClass = 'personal-set-up'
+  }
+  const facts = { repoClass, repo, defaultBranch: info.default_branch, enforceList: entry ? [repo] : [] }
+  const profile = entry?.profile ?? null
+  return Object.freeze({
+    repo, profile,
+    compareMark(marked) {
+      const preference = marked ? 'local' : 'full'
+      return entry && preference !== profile ? `CLI mark selects ${preference}; policy requires ${profile}` : null
+    },
+    decide(request) {
+      return decide({ tool: request?.tool, input: request?.input }, facts)
+    },
+  })
 }

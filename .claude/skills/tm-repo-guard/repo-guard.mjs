@@ -454,10 +454,14 @@ function readableLocalRule(body) {
     (checks.checks === undefined || (Array.isArray(checks.checks) && checks.checks.every(c => named(c?.context))))
 }
 
-export function classifyProtection({ code, stdout, stderr }, local = false) {
+export function classifyProtection({ code, stdout, stderr }, local = false, verified = false) {
   if (code === 0) {
     const body = JSON.parse(stdout)
     if (local && !readableLocalRule(body)) return { kind: 'error', message: 'incomplete protection rule' }
+    const reviews = body.required_pull_request_reviews
+    if (verified && !Object.hasOwn(body, 'required_status_checks')) return { kind: 'error', message: 'missing status check settings' }
+    if (verified && reviews && ['require_code_owner_reviews', 'require_last_push_approval'].some(
+      key => typeof reviews[key] !== 'boolean')) return { kind: 'error', message: 'incomplete review settings' }
     const rsc = body.required_status_checks ?? {}
     const requiredChecks = [
       ...new Set([...(rsc.contexts ?? []), ...(rsc.checks ?? []).map((c) => c.context)]),
@@ -1003,13 +1007,22 @@ function readRepo(call, fullName) {
   return parseOk(call(['api', `repos/${fullName}`]), 'repo')
 }
 
-export function gatherFacts(call, info, requested, { profiles, local = false } = {}) {
+function completePr(pr) {
+  if (!Number.isSafeInteger(pr?.number) || pr.number <= 0 || typeof pr.isDraft !== 'boolean' ||
+      !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state) || !pr.headRefName || !Array.isArray(pr.statusCheckRollup)) return false
+  return pr.statusCheckRollup.every(item => isStatusContext(item)
+    ? typeof item.context === 'string' && item.context.length && typeof item.state === 'string'
+    : typeof item.name === 'string' && item.name.length && typeof item.status === 'string' &&
+      (item.status !== 'COMPLETED' || typeof item.conclusion === 'string'))
+}
+
+export function gatherFacts(call, info, requested, { profiles, local = false, verified = false } = {}) {
   // The response's own name is the one later calls and writes use.
   const fullName = info.full_name ?? requested
   const branch = encodeURIComponent(info.default_branch)
 
   const useLocal = local || profiles?.has(fullName.toLowerCase())
-  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]), useLocal)
+  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]), useLocal || verified, verified)
   if (protection.kind === 'error') throw new Error(`branch protection: ${protection.message}`)
 
   const prs = parseOk(
@@ -1017,16 +1030,22 @@ export function gatherFacts(call, info, requested, { profiles, local = false } =
     'pull requests'
   )
 
+  if (verified && (!Array.isArray(prs) || !prs.every(completePr))) throw new Error('incomplete pull requests')
+
   const treeRes = call(['api', `repos/${fullName}/git/trees/${branch}?recursive=1`])
   let testFileCount = 0
   let testFilesTruncated = false
   let treePaths = []
   if (treeRes.code === 0) {
     const tree = JSON.parse(treeRes.stdout)
+    if (verified && (tree.truncated !== false || !Array.isArray(tree.tree) ||
+        !tree.tree.every(item => typeof item?.path === 'string' && ['blob', 'tree', 'commit'].includes(item.type)))) {
+      throw new Error('incomplete file tree')
+    }
     treePaths = (tree.tree ?? []).filter((t) => t.type === 'blob').map((t) => t.path)
     testFileCount = countTestFiles(treePaths)
     testFilesTruncated = tree.truncated === true
-  } else if (parseError(treeRes).status !== 409) {
+  } else if (verified || parseError(treeRes).status !== 409) {
     // 409 is an empty repo, which has no files to count.
     throw new Error(`file tree: ${parseError(treeRes).message}`)
   }
@@ -1036,6 +1055,10 @@ export function gatherFacts(call, info, requested, { profiles, local = false } =
     'labels'
   )
 
+  if (verified && (!Array.isArray(labelPages) || !labelPages.length || !labelPages.every(page =>
+    Array.isArray(page) && page.every(label => typeof label?.name === 'string' && label.name.length)))) {
+    throw new Error('incomplete labels')
+  }
   const labels = labelPages.flat()
 
   // A truncated listing cannot prove the file is there, so it does not count.
