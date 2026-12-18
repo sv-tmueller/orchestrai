@@ -822,16 +822,21 @@ const BLOCKED_REASON = 'branch protection is not available on the current plan'
 // closed to writes (decide.mjs), and the labels come with the first Apply (#651).
 export function planChanges(facts) {
   const { protection } = facts
-  const ci = facts.ciChecks.length > 0
-  const verdicts = facts.pipelineLabels === true
+  const local = facts.profile === 'local'
+  const observed = local ? facts.ciChecks.filter(n => !VERDICT_CHECKS.includes(n)) : facts.ciChecks
+  const retained = local ? (protection.requiredChecks ?? []).filter(n => !VERDICT_CHECKS.includes(n)) : []
+  const ci = observed.length > 0 || retained.length > 0
+  const verdicts = !local && facts.pipelineLabels === true
   const layers = ['base', ...(ci ? ['ci'] : []), ...(verdicts ? ['verdicts'] : [])]
-  const requiredChecks = [...new Set([...facts.ciChecks, ...(verdicts ? VERDICT_CHECKS : [])])].sort()
+  const requiredChecks = [...new Set([...observed, ...retained, ...(verdicts ? VERDICT_CHECKS : [])])].sort()
   // Only names from PRs older than the deciding one: a name on a newer PR that is
   // still running or a draft has not stopped running, it has not finished yet.
-  const notRequired = facts.olderCheckNames.filter((n) => !facts.ciChecks.includes(n)).sort()
+  const notRequired = local ? [] : facts.olderCheckNames.filter((n) => !facts.ciChecks.includes(n)).sort()
 
-  const blocked = protection.kind === 'unavailable' ? BLOCKED_REASON : null
-  const needsCi = facts.testFileCount > 0 && !ci
+  let blocked = protection.kind === 'unavailable' ? BLOCKED_REASON : null
+  if (local && !facts.defaultBranch) blocked = 'unknown default branch'
+  if (local && protection.kind === 'error') blocked = 'could not read protection'
+  const needsCi = !local && facts.testFileCount > 0 && !ci
 
   const changes = []
   if (protection.kind === 'none' || protection.kind === 'present') {
@@ -848,11 +853,11 @@ export function planChanges(facts) {
     for (const name of requiredChecks) if (!have.includes(name)) changes.push(`required check: ${name}`)
     for (const name of have) if (!requiredChecks.includes(name)) changes.push(`stop requiring: ${name}`)
   }
-  if (!facts.allowAutoMerge) changes.push('auto merge on')
-  if (!facts.allowSquashMerge) changes.push('squash merge allowed')
+  if (!local && !facts.allowAutoMerge) changes.push('auto merge on')
+  if (!local && !facts.allowSquashMerge) changes.push('squash merge allowed')
 
   const flags = []
-  if (facts.testFileCount === 0 && !facts.testFilesTruncated) {
+  if (!local && facts.testFileCount === 0 && !facts.testFilesTruncated) {
     flags.push(ci ? 'no tests, short track off' : 'agent verdicts only, short track off')
   }
 
@@ -895,6 +900,7 @@ function labelWrites(target, facts) {
 // as if they already exist. On the CI setup path it also adds the tests check in
 // the same run, so that exists too.
 export function factsAfterApply(facts) {
+  if (facts.profile === 'local') return facts
   const needsCi = planChanges(facts).needsCi
   return { ...facts, ...(needsCi ? { ciChecks: ['tests'] } : {}), pipelineLabels: true }
 }
@@ -908,7 +914,8 @@ export function factsAfterApply(facts) {
 export function buildWrites(target, facts) {
   const plan = planChanges(factsAfterApply(facts))
   const protectionChanges = plan.changes.filter((c) => !REPO_CHANGES.includes(c))
-  const ops = labelWrites(target, facts)
+  const local = facts.profile === 'local'
+  const ops = local ? [] : labelWrites(target, facts)
 
   if (protectionChanges.length > 0) {
     const carry = (facts.protection.kind === 'present' && facts.protection.carry) || CARRY_OFF
@@ -932,6 +939,7 @@ export function buildWrites(target, facts) {
     })
   }
 
+  if (local) return ops
   const patch = {}
   if (!facts.allowAutoMerge) patch.allow_auto_merge = true
   if (!facts.allowSquashMerge) patch.allow_squash_merge = true

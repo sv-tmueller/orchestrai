@@ -6412,3 +6412,24 @@ describe('config dirs', () => {
     })
   })
 })
+
+test('local protection preserves CI, removes the verdict and skips repo setup', () => {
+  const target = { repo: 'me/demo', branch: 'main' }
+  const facts = baseFacts({
+    profile: 'local', defaultBranch: 'main', pipelineLabels: true,
+    allowAutoMerge: false, allowSquashMerge: false,
+    protection: { ...PROTECTED, requiredChecks: ['lint', 'orchestrai/review'] },
+    ciChecks: ['tests', 'orchestrai/review'],
+  })
+  const writes = buildWrites(target, facts)
+  assert.deepEqual(writes.map(op => op.method), ['PUT'])
+  assert.deepEqual(writes[0].body.required_status_checks.contexts, ['lint', 'tests'])
+  assert.ok(planChanges(facts).changes.includes('stop requiring: orchestrai/review'))
+  const ready = { ...facts, ...NO_CI }
+  assert.deepEqual(buildWrites(target, ready), [])
+  assert.equal(evaluate(ready).state, 'set up')
+  for (const change of [{ protection: { kind: 'none' } }, { protection: { kind: 'unavailable' } },
+    { protection: { ...PROTECTED, enforceAdmins: false } }, { defaultBranch: null }]) {
+    assert.notEqual(evaluate({ ...ready, ...change }).state, 'set up')
+  }
+})
