@@ -100,3 +100,55 @@ const skill = new URL('../../skills/tm-inbox/SKILL.md',import.meta.url)
 test('skill requires invocation and approval before save', () => {
   assert.match(fs.readFileSync(skill,'utf8'), /disable-model-invocation: true[\s\S]*explicit yes before saving/i)
 })
+function closure(t) {
+  const f = fixture(t)
+  checkout(f)
+  const p = f.run()
+  const items = f.run('save',selection(p)).saved
+  const input = {name:p.name,repoId:p.repoId,items}
+  const sha = 'a'.repeat(40)
+  f.rows.set('repos/octo/game/git/ref/heads/next',{ref:'refs/heads/next',object:{type:'commit',sha}})
+  const file = {type:'file',path:'docs/later.md',encoding:'base64',content:Buffer.from(items.map(i => i.line).join('\n')).toString('base64')}
+  f.rows.set('repos/octo/game/contents/docs/later.md?ref='+sha,file)
+  const writes = []
+  const close = (token, fail) => f.run('close', input, token, (path,pages,write) => {
+    if (!write) return f.api(path,pages)
+    const row = f.rows.get(path)
+    writes.push(row.number)
+    if (row.number === fail) throw Error('unavailable')
+    row.state = 'closed'
+    return row
+  })
+  return {f,input,file,writes,close}
+}
+test('remote exact lines and reviewed revisions control eligibility', t => {
+  const {f,input,file,writes,close} = closure(t)
+  const {token,eligible} = close()
+  assert.deepEqual(eligible,[1,2])
+  f.rows.get('repos/octo/game/issues/1/comments?per_page=100')[0][0].body = 'edited'
+  assert.deepEqual(close().held,[1])
+  assert.throws(() => close(token))
+  file.content = Buffer.from('prefix ' + input.items[1].line).toString('base64')
+  assert.deepEqual(close().eligible,[])
+  input.name = 'other/game'
+  assert.throws(() => close())
+  assert.deepEqual(writes,[])
+})
+test('PRs stay held and retry skips closed issues', t => {
+  const {f,writes,close} = closure(t)
+  const row = f.rows.get('repos/octo/game/issues/2')
+  row.pull_request = {}
+  assert.deepEqual(close().held,[2])
+  delete row.pull_request
+  const partial = close(close().token,2)
+  assert.deepEqual(partial.closed,[1])
+  assert.deepEqual(partial.failed,[2])
+  assert.deepEqual(partial.remaining,[2])
+  const retry = close()
+  assert.deepEqual(retry.skipped,[1])
+  assert.deepEqual(close(retry.token).closed,[2])
+  assert.deepEqual(writes,[1,2,2])
+})
+test('closure needs a separate yes after integration', () => {
+  assert.match(fs.readFileSync(skill,'utf8'), /separate yes for this exact list/i)
+})

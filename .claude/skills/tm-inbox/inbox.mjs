@@ -46,6 +46,52 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
       comments.every(c => numberOK(c.id) && typeof c.updated_at === 'string' && typeof c.body === 'string'), 'Incomplete comments')
     return {number:row.number,title:row.title,body:row.body,comments,digest:digest([repo.id,name,row.id,row.number,row.title,row.body,row.updated_at,comments])}
   }
+  if (command === 'close') {
+    requireThat(input?.name === name && input.repoId === repo.id && Array.isArray(input.items), 'Unexpected closure selection')
+    const numbers = input.items.map(item => item.number)
+    requireThat(numbers.every(numberOK) && new Set(numbers).size === numbers.length, 'Invalid issue numbers')
+    function evidence() {
+      const current = api(base)
+      requireThat(current.id === repo.id && current.full_name === name && !current.archived &&
+        current.owner.type === 'User' && current.owner.id === user.id && api('user').id === user.id, 'Repository identity changed')
+      const ref = api(base + '/git/ref/heads/next')
+      requireThat(ref.ref === 'refs/heads/next' && ref.object.type === 'commit' && /^[a-f0-9]{40}$/.test(ref.object.sha), 'Invalid next commit')
+      const file = api(base + '/contents/docs/later.md?ref=' + ref.object.sha)
+      requireThat(file.type === 'file' && file.path === 'docs/later.md' && !file.target && file.encoding === 'base64' && typeof file.content === 'string', 'Missing remote backlog')
+      return {sha:ref.object.sha, lines:Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/)}
+    }
+    function status(item, remote) {
+      const path = base + '/issues/' + item.number
+      const row = api(path)
+      requireThat(row.number === item.number && row.repository_url === 'https://api.github.com/' + base, 'Wrong issue identity')
+      if (row.pull_request) return 'held'
+      if (row.state === 'closed') return 'skipped'
+      const prefix = '- [#' + item.number + '](https://github.com/' + name + '/issues/' + item.number + ') '
+      return typeof item.line === 'string' && item.line.startsWith(prefix) && item.line.length > prefix.length &&
+        remote.lines.includes(item.line) && discussion(row).digest === item.digest ? 'eligible' : 'held'
+    }
+    const remote = evidence()
+    const result = {eligible:[],held:[],skipped:[],closed:[],failed:[],remaining:[]}
+    for (const item of input.items) result[status(item,remote)].push(item.number)
+    const token = digest([repo.id,name,remote.sha,input.items.map(i => [i.number,i.digest,i.line]),result.eligible,result.skipped])
+    if (confirm === undefined) return {...result,token}
+    requireThat(confirm === token,'Confirmation expired')
+    for (const item of input.items.filter(i => result.eligible.includes(i.number))) {
+      try {
+        const current = evidence()
+        requireThat(current.sha === remote.sha && status(item,current) === 'eligible','Evidence changed')
+        const closed = api(base + '/issues/' + item.number,false,true)
+        requireThat(closed.number === item.number && closed.state === 'closed' && !closed.pull_request &&
+          closed.repository_url === 'https://api.github.com/' + base,'Unverified closure')
+        result.closed.push(item.number)
+      } catch {
+        result.failed.push(item.number)
+        break
+      }
+    }
+    result.remaining = result.eligible.filter(n => !result.closed.includes(n))
+    return result
+  }
   requireThat(command === 'preview' || command === 'save', 'Unknown command')
   const issues = api(base + '/issues?state=open&per_page=100', true).filter(row => !row.pull_request).map(discussion)
   requireThat(new Set(issues.map(i => i.number)).size === issues.length, 'Inconsistent issue pages')

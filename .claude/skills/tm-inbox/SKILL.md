@@ -23,3 +23,15 @@ text out of shell commands. Report existing, saved and held items. Retain the
 returned lines and reviewed digests for Thomas's later closure check.
 Check the diff, commit only docs/later.md and push only this plan branch.
 Stop for Thomas to integrate it.
+
+## Close after integration
+
+On Thomas's later request, use the saved name, repoId and items with number,
+digest and exact line. If the reviewed digest or line is unavailable, return
+to triage for a new review. Send that JSON on stdin to
+`node "${CLAUDE_SKILL_DIR}/inbox.mjs" close`. This reads the remote next commit.
+Show the repository, exact eligible numbers and lines, held and skipped
+numbers. When eligible is empty, stop. Get a separate yes for this exact list.
+Use the same JSON with `close --confirm <token>` only after that yes.
+Report closed, skipped, held, failed and remaining numbers. On uncertainty,
+stop and request fresh preview and approval before any retry.
