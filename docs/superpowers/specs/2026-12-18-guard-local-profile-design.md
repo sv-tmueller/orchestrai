@@ -22,7 +22,7 @@ plans protection as if they were present. Both paths need the local profile.
       A mark alone needs confirmation and makes no GitHub write.
 - [ ] A fresh Check and class lookup require verified protection even with
       a mark. Missing, blocked or unreadable protection never passes.
-- [ ] Keep existing required checks and add detected CI checks. Always
+- [ ] Keep existing CI requirements. Detect CI only for new protection. Always
       exclude `orchestrai/review`, even with old labels. Tests alone never
       trigger CI setup. Leave labels and merge settings untouched.
 - [ ] A stale or wrong token writes nothing. A failed mark write stops
@@ -70,12 +70,11 @@ require zero approvals and leave the up-to-date requirement off. Keep the
 existing refusal for writes that could reset signed commit protection.
 Never infer success from an empty list of GitHub writes.
 
-Use the union of currently required names and the existing PR-based CI
-detection. Remove only the exact name `orchestrai/review` from both sources.
-Show its removal in the plan. A skipped job or ten drafts cannot prove a
-check was retired. Thomas removes obsolete requirements by hand. A new
-workflow with no observed checks and no required names cannot be detected
-from PR history alone. Show that limit in the skill.
+Keep the required names on an already protected branch, even when the
+list is empty. A single gate can cover several jobs. Only use PR-based CI
+detection when creating protection. Always exclude `orchestrai/review` and
+show its removal in the plan. Thomas adds or retires other requirements
+on protected branches by hand.
 
 Skip the verdict layer, short-track flags and CI setup. Reject `--install`
 and `--test` even when the mark selected the profile. Skip label writes

@@ -24,7 +24,8 @@ An incomplete PR history must never silently drop a required CI check.
 
 - [x] In `repo-guard.test.mjs`, use baseFacts with profile local, labels,
       tests and merge options off. Given required lint and orchestrai/review
-      and observed tests, assert the PUT requires lint and tests only.
+      and observed tests, assert the PUT keeps only lint. For a new rule,
+      require the observed tests.
       With no CI and matching protection assert no writes. Cover absent,
       blocked and incomplete protection and a missing default branch.
 - [x] In `.claude/skills/tm-repo-guard/repo-guard.mjs`, implement
@@ -88,3 +89,7 @@ establish savings against the earlier Claude trial.
 | Lead | 1,553,480 | 1,534,784 | 4,063 |
 | Developer | 1,133,606 | 1,081,875 | 7,105 |
 | Reviewer | 455,256 | 421,942 | 3,145 |
+
+The game migration preview exposed two jobs already covered by one required
+gate. Thomas approved preserving the existing CI list. Local Apply now
+uses PR history only when creating protection.

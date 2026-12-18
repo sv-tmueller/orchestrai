@@ -838,12 +838,13 @@ const BLOCKED_REASON = 'branch protection is not available on the current plan'
 export function planChanges(facts) {
   const { protection } = facts
   const local = facts.profile === 'local'
-  const observed = local ? facts.ciChecks.filter(n => !VERDICT_CHECKS.includes(n)) : facts.ciChecks
-  const retained = local && Array.isArray(protection?.requiredChecks) ? protection.requiredChecks.filter(n => !VERDICT_CHECKS.includes(n)) : []
-  const ci = observed.length > 0 || retained.length > 0
+  // An existing rule may require one gate that covers several observed jobs.
+  const source = local && protection?.kind === 'present' ? protection.requiredChecks : facts.ciChecks
+  const checks = local ? (Array.isArray(source) ? source : []).filter(n => !VERDICT_CHECKS.includes(n)) : facts.ciChecks
+  const ci = checks.length > 0
   const verdicts = !local && facts.pipelineLabels === true
   const layers = ['base', ...(ci ? ['ci'] : []), ...(verdicts ? ['verdicts'] : [])]
-  const requiredChecks = [...new Set([...observed, ...retained, ...(verdicts ? VERDICT_CHECKS : [])])].sort()
+  const requiredChecks = [...new Set([...checks, ...(verdicts ? VERDICT_CHECKS : [])])].sort()
   // Only names from PRs older than the deciding one: a name on a newer PR that is
   // still running or a draft has not stopped running, it has not finished yet.
   const notRequired = local ? [] : facts.olderCheckNames.filter((n) => !facts.ciChecks.includes(n)).sort()

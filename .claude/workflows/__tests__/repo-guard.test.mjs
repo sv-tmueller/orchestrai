@@ -6520,8 +6520,13 @@ test('local protection preserves CI, removes the verdict and skips repo setup', 
   })
   const writes = buildWrites(target, facts)
   assert.deepEqual(writes.map(op => op.method), ['PUT'])
-  assert.deepEqual(writes[0].body.required_status_checks.contexts, ['lint', 'tests'])
-  assert.ok(planChanges(facts).changes.includes('stop requiring: orchestrai/review'))
+  assert.deepEqual(writes[0].body.required_status_checks.contexts, ['lint'])
+  assert.deepEqual(planChanges(facts).changes, ['stop requiring: orchestrai/review'])
+  const migrated = { ...facts, protection: { ...PROTECTED, requiredChecks: ['lint'] } }
+  assert.deepEqual(buildWrites(target, migrated), [])
+  assert.equal(evaluate(migrated).state, 'set up')
+  const fresh = { ...facts, protection: { kind: 'none' } }
+  assert.deepEqual(buildWrites(target, fresh)[0].body.required_status_checks.contexts, ['tests'])
   const ready = { ...facts, ...NO_CI }
   assert.deepEqual(buildWrites(target, ready), [])
   assert.equal(evaluate(ready).state, 'set up')
