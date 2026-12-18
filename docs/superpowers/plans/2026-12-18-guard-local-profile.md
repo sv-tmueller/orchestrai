@@ -22,23 +22,23 @@ An incomplete PR history must never silently drop a required CI check.
 
 ### Task 1. Plan protection
 
-- [ ] In `repo-guard.test.mjs`, use baseFacts with profile local, labels,
+- [x] In `repo-guard.test.mjs`, use baseFacts with profile local, labels,
       tests and merge options off. Given required lint and orchestrai/review
       and observed tests, assert the PUT requires lint and tests only.
       With no CI and matching protection assert no writes. Cover absent,
       blocked and incomplete protection and a missing default branch.
-- [ ] In `.claude/skills/tm-repo-guard/repo-guard.mjs`, implement
+- [x] In `.claude/skills/tm-repo-guard/repo-guard.mjs`, implement
       `facts.profile` per spec. Keep mark changes outside planChanges.
       Guard label and settings operations in buildWrites. Preserve existing
       full results. Verify, commit and push.
 
 ### Task 2. Read the profile
 
-- [ ] Extend `guard-repo-class.test.mjs` and `repo-guard.test.mjs`.
+- [x] Extend `guard-repo-class.test.mjs` and `repo-guard.test.mjs`.
       Use the same owned repo with auto merge off. Expect unmarked lookup
       to fail, marked to pass, and a fresh lookup without protection to fail.
       Test canonical names, malformed lists, read errors and Check output.
-- [ ] Share state helpers in `.claude/guard/repo-state.mjs`, retaining
+- [x] Share state helpers in `.claude/guard/repo-state.mjs`, retaining
       repo-class exports. Read the list once per Check. Inject local and
       stateDir in fixtures. Use canonical facts.fullName before evaluation
       in collect and `.claude/guard/repo-class.mjs`. Render profile only
@@ -46,14 +46,45 @@ An incomplete PR history must never silently drop a required CI check.
 
 ### Task 3. Confirm local Apply
 
-- [ ] Extend `repo-guard.test.mjs` with fake state and GitHub calls.
+- [x] Extend `repo-guard.test.mjs` with fake state and GitHub calls.
       Assert mark-only confirmation, stale and incorrect tokens, refusal
       for orgs and CI flags, preserved marks, damaged files, write failure,
       failed PUT then plain retry, successful reread and plain no-op.
       Pin usage in `repo-guard-skill-text.test.mjs`.
-- [ ] Add optional state after clock in runApply. Wire the CLI to real
+- [x] Add optional state after clock in runApply. Wire the CLI to real
       state. Use the existing write fence. Bind local profile and pending
       mark to the token. Confirm before saving, preserve unrelated entries,
       stop on failure and reread both sources. Explain owner confirmation,
       machine scope and CI limits in `.claude/skills/tm-repo-guard/SKILL.md`.
       Verify, commit and push. Stop after the last ledger entry.
+
+## Outcome
+
+Built on `plan/guard-local-profile`. Thomas asked to build after the design
+review. The session took that as authorization to execute and skipped the
+separate plan confirmation. This differs from the trial in brief 5.2.
+
+- One general-purpose developer (GPT-6.2 Astra) ran all three tasks with
+  executing-plans, pushed each and stopped at the ledger. One reviewer
+  (GPT-6.3 Astra) fixed two cases with failing then passing tests. Unknown
+  protection and incomplete GitHub responses now block local setup.
+- Both agents and the lead ran at medium effort. No issue, PR, finish
+  menu or extra review. No interruptions or old workflow overrides.
+- 4,156 tests passed. A temporary home and fake gh exercised the actual
+  CLI. Preview wrote nothing. Confirm kept lint and removed the verdict.
+  Plain Apply then had nothing to change.
+- No scope rulings. Deferred recovery from an interrupted mark update to
+  docs/later.md. The machine mark remains editable by a shell.
+- Unverified: live GitHub, simultaneous writers, owner trial and game run.
+
+The Codex run took about six minutes from the build request through review.
+There was no separate second approval to time. Developer peak input was
+62,586 tokens. Codex usage through review follows. Input includes cache hits.
+The Claude transcript tool could not price this run. The result cannot
+establish savings against the earlier Claude trial.
+
+| Role | Input | Cached | Output |
+| --- | ---: | ---: | ---: |
+| Lead | 1,553,480 | 1,534,784 | 4,063 |
+| Developer | 1,133,606 | 1,081,875 | 7,105 |
+| Reviewer | 455,256 | 421,942 | 3,145 |

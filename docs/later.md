@@ -1,0 +1,1 @@
+- Guard local profile: an interrupted writer can leave local-repos.json.lock behind and prevent new marks.
