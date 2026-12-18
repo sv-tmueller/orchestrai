@@ -1009,11 +1009,11 @@ function readRepo(call, fullName) {
 
 function completePr(pr) {
   if (!Number.isSafeInteger(pr?.number) || pr.number <= 0 || typeof pr.isDraft !== 'boolean' ||
-      !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state) || !pr.headRefName || !Array.isArray(pr.statusCheckRollup)) return false
+      !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state) || typeof pr.headRefName !== 'string' || !pr.headRefName || !Array.isArray(pr.statusCheckRollup)) return false
   return pr.statusCheckRollup.every(item => isStatusContext(item)
-    ? typeof item.context === 'string' && item.context.length && typeof item.state === 'string'
-    : typeof item.name === 'string' && item.name.length && typeof item.status === 'string' &&
-      (item.status !== 'COMPLETED' || typeof item.conclusion === 'string'))
+    ? typeof item.context === 'string' && item.context.length && typeof item.state === 'string' && item.state.length
+    : typeof item.name === 'string' && item.name.length && typeof item.status === 'string' && item.status.length &&
+      (item.status !== 'COMPLETED' || (typeof item.conclusion === 'string' && item.conclusion.length)))
 }
 
 export function gatherFacts(call, info, requested, { profiles, local = false, verified = false } = {}) {
@@ -1039,7 +1039,7 @@ export function gatherFacts(call, info, requested, { profiles, local = false, ve
   if (treeRes.code === 0) {
     const tree = JSON.parse(treeRes.stdout)
     if (verified && (tree.truncated !== false || !Array.isArray(tree.tree) ||
-        !tree.tree.every(item => typeof item?.path === 'string' && ['blob', 'tree', 'commit'].includes(item.type)))) {
+        !tree.tree.every(item => typeof item?.path === 'string' && item.path.length && ['blob', 'tree', 'commit'].includes(item.type)))) {
       throw new Error('incomplete file tree')
     }
     treePaths = (tree.tree ?? []).filter((t) => t.type === 'blob').map((t) => t.path)

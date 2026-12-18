@@ -23,6 +23,10 @@ export function parsePolicy(text) {
     names.set(name, entry)
   }
 
+  // JSON.parse keeps the last duplicate. No valid key or value contains a colon,
+  // so every extra colon marks a field lost during parsing.
+  if (text.split(':').length - 1 !== 1 + ids.size * 3) throw new Error('duplicate policy field')
+
   return info => {
     if (!validId(info?.id) || !validName(info.full_name) || typeof info.archived !== 'boolean' ||
         !['Organization', 'User'].includes(info.owner?.type) ||

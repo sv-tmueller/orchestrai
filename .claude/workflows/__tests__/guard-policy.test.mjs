@@ -101,3 +101,23 @@ test('full profile accepts complete evidence and rejects incomplete supporting r
     { 'repos/Octo/Game/branches/main/protection': { ...protection, required_pull_request_reviews: {
       required_approving_review_count: 0 } } }]) assert.throws(() => open(changes))
 })
+
+test('duplicate JSON fields cannot erase enrollment or replace the profile', () => {
+  assert.throws(() => policy.parsePolicy(`{"repos":[${JSON.stringify(entry)}],"repos":[]}`))
+  assert.throws(() => policy.parsePolicy('{"repos":[{"id":42,"name":"octo/game","profile":"full","profile":"local"}]}'))
+})
+
+test('incomplete PR and tree evidence cannot open an enrolled session', () => {
+  const pr = { number: 1, isDraft: false, state: 'OPEN', headRefName: 'work', statusCheckRollup: [] }
+  for (const profile of ['full', 'local']) {
+    const text = JSON.stringify({ repos: [{ ...entry, profile }] })
+    for (const changes of [{ pr: [{ ...pr, headRefName: 1 }] },
+      { pr: [{ ...pr, statusCheckRollup: [{ name: 'tests', status: '' }] }] },
+      { pr: [{ ...pr, statusCheckRollup: [{ context: 'tests', state: '' }] }] },
+      { pr: [{ ...pr, statusCheckRollup: [{ name: 'tests', status: 'COMPLETED', conclusion: '' }] }] },
+      { 'repos/Octo/Game/git/trees/main?recursive=1': { tree: [{ type: 'blob', path: '' }], truncated: false } }]) {
+      assert.throws(() => policy.openGuardSession({ policyText: text, expectedRepo,
+        run: runner({ 'repos/octo/game': { ...repository, allow_auto_merge: true }, ...changes }) }))
+    }
+  }
+})
