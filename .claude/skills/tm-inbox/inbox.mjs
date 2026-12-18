@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseGitHubRemote } from '../../guard/repo-class.mjs'
 
@@ -45,10 +46,59 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
       comments.every(c => numberOK(c.id) && typeof c.updated_at === 'string' && typeof c.body === 'string'), 'Incomplete comments')
     return {number:row.number,title:row.title,body:row.body,comments,digest:digest([repo.id,name,row.id,row.number,row.title,row.body,row.updated_at,comments])}
   }
-  requireThat(command === 'preview', 'Unknown command')
+  requireThat(command === 'preview' || command === 'save', 'Unknown command')
   const issues = api(base + '/issues?state=open&per_page=100', true).filter(row => !row.pull_request).map(discussion)
   requireThat(new Set(issues.map(i => i.number)).size === issues.length, 'Inconsistent issue pages')
-  return {repoId:repo.id,name,issues}
+  const file = join(cwd,'docs','later.md')
+  function backlogSnapshot() {
+    const dir = fs.lstatSync(join(cwd,'docs'), {throwIfNoEntry:false})
+    requireThat(!dir || dir.isDirectory(), 'Expected a real docs directory')
+    const stat = fs.lstatSync(file, {throwIfNoEntry:false})
+    requireThat(!stat || (stat.isFile() && stat.nlink === 1), 'Expected a regular backlog file')
+    const bytes = stat ? fs.readFileSync(file) : Buffer.alloc(0)
+    return {text:bytes.toString('utf8'),hash:digest([Boolean(stat),bytes.toString('base64')])}
+  }
+  const backlog = backlogSnapshot()
+  if (command === 'preview') return {repoId:repo.id,name,issues,backlog:backlog.hash}
+  requireThat(input?.name === name && input.repoId === repo.id && input.backlog === backlog.hash, 'Reviewed state changed')
+  requireThat(git('rev-parse','--show-toplevel') === fs.realpathSync(cwd) &&
+    /^plan\/inbox(?:[-/][\w.-]+)*$/.test(git('branch','--show-current')), 'Expected dedicated inbox branch')
+  git('merge-base','--is-ancestor','refs/remotes/origin/next','HEAD')
+  requireThat(!git('status','--porcelain','--untracked-files=all'), 'Expected clean checkout')
+  requireThat(Array.isArray(input.items) && new Set(input.items.map(i => i.number)).size === input.items.length, 'Invalid selection')
+  const result = {saved:[],existing:[],held:[]}
+  for (const item of input.items) {
+    requireThat(numberOK(item.number) && typeof item.summary === 'string' && item.summary.trim() &&
+      !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(item.summary), 'Expected a single plain-text summary')
+    const issue = issues.find(i => i.number === item.number)
+    if (!issue || issue.digest !== item.digest) {
+      result.held.push(item.number)
+      continue
+    }
+    const url = 'https://github.com/' + name + '/issues/' + item.number
+    const escaped = item.summary.trim().replace(/[!-/:-@\x5b-\x60{-~]/g, c => '\\' + c)
+    const line = '- [#' + item.number + '](' + url + ') ' + escaped
+    const links = backlog.text.split(/\r?\n/).filter(s => s.toLowerCase().split(url.toLowerCase()).slice(1).some(rest => !/^\d/.test(rest)))
+    if (!links.length) result.saved.push({...item,line})
+    else if (links.length === 1 && links[0] === line) result.existing.push({...item,line})
+    else result.held.push(item.number)
+  }
+  if (result.saved.length) {
+    fs.mkdirSync(join(cwd,'docs'),{recursive:true})
+    const lock = join(cwd,'docs','.inbox.lock')
+    const fd = fs.openSync(lock,'wx')
+    try {
+      requireThat(backlogSnapshot().hash === input.backlog,'Backlog changed during review')
+      const prefix = backlog.text && !backlog.text.endsWith('\n') ? '\n' : ''
+      fs.appendFileSync(file,prefix + result.saved.map(i => i.line).join('\n') + '\n',
+        {flag:fs.constants.O_APPEND | fs.constants.O_NOFOLLOW | fs.constants.O_CREAT | fs.constants.O_WRONLY})
+    } finally {
+      fs.closeSync(fd)
+      fs.unlinkSync(lock)
+    }
+  }
+  return result
+
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {

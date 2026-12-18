@@ -50,3 +50,53 @@ test('identity mismatch stops preview', t => {
   f.git('remote','set-url','--push','origin','git@github.com:octo/other')
   assert.throws(() => f.run())
 })
+function checkout(f, notes='original note') {
+  f.git('config','user.name','Fixture')
+  f.git('config','user.email','fixture@example.test')
+  fs.mkdirSync(join(f.cwd,'docs'))
+  fs.writeFileSync(join(f.cwd,'docs/later.md'),notes)
+  f.git('add','docs/later.md')
+  f.git('commit','-qm','notes')
+  f.git('update-ref','refs/remotes/origin/next',f.git('rev-parse','HEAD'))
+  f.git('switch','-qc','plan/inbox-fixture')
+}
+function selection(p) {
+  return {repoId:p.repoId,name:p.name,backlog:p.backlog,items:p.issues.map(({number,digest}) => ({number,digest,summary:'Try [one](bad)'}))}
+}
+for (const notes of ['original note','original note\n']) test('append linked lines once after ' + JSON.stringify(notes), t => {
+  const f = fixture(t)
+  checkout(f, notes)
+  const result = f.run('save',selection(f.run()))
+  assert.equal(result.saved.length,2)
+  const body = fs.readFileSync(join(f.cwd,'docs/later.md'),'utf8')
+  assert.ok(body.startsWith('original note\n- [#1]'))
+  assert.ok(body.includes('Try \\[one\\]'))
+  f.git('commit','-qam','save')
+  assert.equal(f.run('save',selection(f.run())).existing.length,2)
+  const other = selection(f.run())
+  other.items[0].summary = 'Another summary'
+  assert.equal(f.run('save',other).held.length,1)
+  assert.equal(fs.readFileSync(join(f.cwd,'docs/later.md'),'utf8'),body)
+})
+test('save checks branch, backlog and discussion', t => {
+  const f = fixture(t)
+  checkout(f)
+  const input = selection(f.run())
+  f.git('switch','-q','next')
+  assert.throws(() => f.run('save',input))
+  f.git('switch','-q','plan/inbox-fixture')
+  const rows = f.rows.get('repos/octo/game/issues?state=open&per_page=100')
+  rows[0][0].body = 'edited'
+  assert.equal(f.run('save',input).held.length,1)
+  assert.throws(() => f.run('save',input))
+  f.git('restore','docs/later.md')
+  f.git('update-ref','-d','refs/remotes/origin/next')
+  assert.throws(() => f.run('save',input))
+  fs.renameSync(join(f.cwd,'docs'),join(f.cwd,'elsewhere'))
+  fs.symlinkSync('elsewhere',join(f.cwd,'docs'))
+  assert.throws(() => f.run('save',input))
+})
+const skill = new URL('../../skills/tm-inbox/SKILL.md',import.meta.url)
+test('skill requires invocation and approval before save', () => {
+  assert.match(fs.readFileSync(skill,'utf8'), /disable-model-invocation: true[\s\S]*explicit yes before saving/i)
+})
