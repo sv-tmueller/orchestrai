@@ -52,6 +52,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { addLocalRepo, localProfiles, machineState, readLocalRepos } from '../../guard/repo-state.mjs'
 import { pathToFileURL } from 'node:url'
 
 // ---------------------------------------------------------------------------
@@ -440,9 +441,27 @@ export function parseError({ stdout, stderr }) {
   return { status, message }
 }
 
-export function classifyProtection({ code, stdout, stderr }) {
+function readableLocalRule(body) {
+  if (!['allow_force_pushes', 'allow_deletions', 'enforce_admins'].every(key => typeof body?.[key]?.enabled === 'boolean')) return false
+  const reviews = body.required_pull_request_reviews
+  if (reviews != null && !Number.isInteger(reviews.required_approving_review_count)) return false
+  const checks = body.required_status_checks
+  if (checks == null) return true
+  const named = name => typeof name === 'string' && name.length > 0
+  return typeof checks.strict === 'boolean' &&
+    (Array.isArray(checks.contexts) || Array.isArray(checks.checks)) &&
+    (checks.contexts === undefined || (Array.isArray(checks.contexts) && checks.contexts.every(named))) &&
+    (checks.checks === undefined || (Array.isArray(checks.checks) && checks.checks.every(c => named(c?.context))))
+}
+
+export function classifyProtection({ code, stdout, stderr }, local = false, verified = false) {
   if (code === 0) {
     const body = JSON.parse(stdout)
+    if (local && !readableLocalRule(body)) return { kind: 'error', message: 'incomplete protection rule' }
+    const reviews = body.required_pull_request_reviews
+    if (verified && !Object.hasOwn(body, 'required_status_checks')) return { kind: 'error', message: 'missing status check settings' }
+    if (verified && reviews && ['require_code_owner_reviews', 'require_last_push_approval'].some(
+      key => typeof reviews[key] !== 'boolean')) return { kind: 'error', message: 'incomplete review settings' }
     const rsc = body.required_status_checks ?? {}
     const requiredChecks = [
       ...new Set([...(rsc.contexts ?? []), ...(rsc.checks ?? []).map((c) => c.context)]),
@@ -822,19 +841,30 @@ const BLOCKED_REASON = 'branch protection is not available on the current plan'
 // closed to writes (decide.mjs), and the labels come with the first Apply (#651).
 export function planChanges(facts) {
   const { protection } = facts
-  const ci = facts.ciChecks.length > 0
-  const verdicts = facts.pipelineLabels === true
+  const local = facts.profile === 'local'
+  // An existing rule may require one gate that covers several observed jobs.
+  const source = local && protection?.kind === 'present' ? protection.requiredChecks : facts.ciChecks
+  const checks = local ? (Array.isArray(source) ? source : []).filter(n => !VERDICT_CHECKS.includes(n)) : facts.ciChecks
+  const ci = checks.length > 0
+  const verdicts = !local && facts.pipelineLabels === true
   const layers = ['base', ...(ci ? ['ci'] : []), ...(verdicts ? ['verdicts'] : [])]
-  const requiredChecks = [...new Set([...facts.ciChecks, ...(verdicts ? VERDICT_CHECKS : [])])].sort()
+  const requiredChecks = [...new Set([...checks, ...(verdicts ? VERDICT_CHECKS : [])])].sort()
   // Only names from PRs older than the deciding one: a name on a newer PR that is
   // still running or a draft has not stopped running, it has not finished yet.
-  const notRequired = facts.olderCheckNames.filter((n) => !facts.ciChecks.includes(n)).sort()
+  const notRequired = local ? [] : facts.olderCheckNames.filter((n) => !facts.ciChecks.includes(n)).sort()
 
-  const blocked = protection.kind === 'unavailable' ? BLOCKED_REASON : null
-  const needsCi = facts.testFileCount > 0 && !ci
+  let blocked = protection?.kind === 'unavailable' ? BLOCKED_REASON : null
+  if (local && !facts.defaultBranch) blocked = 'unknown default branch'
+  if (local && !blocked && protection?.kind !== 'none') {
+    const verified = protection?.kind === 'present' && Array.isArray(protection.requiredChecks) &&
+      ['prRequired', 'noApprovalNeeded', 'forcePushesOff', 'deletionsOff', 'enforceAdmins', 'strict']
+        .every(key => typeof protection[key] === 'boolean')
+    if (!verified) blocked = 'could not read protection'
+  }
+  const needsCi = !local && facts.testFileCount > 0 && !ci
 
   const changes = []
-  if (protection.kind === 'none' || protection.kind === 'present') {
+  if ((!local || !blocked) && (protection.kind === 'none' || protection.kind === 'present')) {
     // No protection reads as every item off.
     const p = protection.kind === 'present' ? protection : null
     const have = p?.requiredChecks ?? []
@@ -848,11 +878,11 @@ export function planChanges(facts) {
     for (const name of requiredChecks) if (!have.includes(name)) changes.push(`required check: ${name}`)
     for (const name of have) if (!requiredChecks.includes(name)) changes.push(`stop requiring: ${name}`)
   }
-  if (!facts.allowAutoMerge) changes.push('auto merge on')
-  if (!facts.allowSquashMerge) changes.push('squash merge allowed')
+  if (!local && !facts.allowAutoMerge) changes.push('auto merge on')
+  if (!local && !facts.allowSquashMerge) changes.push('squash merge allowed')
 
   const flags = []
-  if (facts.testFileCount === 0 && !facts.testFilesTruncated) {
+  if (!local && facts.testFileCount === 0 && !facts.testFilesTruncated) {
     flags.push(ci ? 'no tests, short track off' : 'agent verdicts only, short track off')
   }
 
@@ -895,6 +925,7 @@ function labelWrites(target, facts) {
 // as if they already exist. On the CI setup path it also adds the tests check in
 // the same run, so that exists too.
 export function factsAfterApply(facts) {
+  if (facts.profile === 'local') return facts
   const needsCi = planChanges(facts).needsCi
   return { ...facts, ...(needsCi ? { ciChecks: ['tests'] } : {}), pipelineLabels: true }
 }
@@ -908,7 +939,8 @@ export function factsAfterApply(facts) {
 export function buildWrites(target, facts) {
   const plan = planChanges(factsAfterApply(facts))
   const protectionChanges = plan.changes.filter((c) => !REPO_CHANGES.includes(c))
-  const ops = labelWrites(target, facts)
+  const local = facts.profile === 'local'
+  const ops = local ? [] : labelWrites(target, facts)
 
   if (protectionChanges.length > 0) {
     const carry = (facts.protection.kind === 'present' && facts.protection.carry) || CARRY_OFF
@@ -932,6 +964,7 @@ export function buildWrites(target, facts) {
     })
   }
 
+  if (local) return ops
   const patch = {}
   if (!facts.allowAutoMerge) patch.allow_auto_merge = true
   if (!facts.allowSquashMerge) patch.allow_squash_merge = true
@@ -953,10 +986,10 @@ function canonical(value) {
 
 // Covers the exact bodies, so a confirm run can only write the plan that was
 // shown. Any change in between (a new PR, a setting flipped by hand) changes it.
-export function confirmToken(target, ops, ci) {
+export function confirmToken(target, ops, ci, profile) {
   // Left out when absent: canonical(undefined) is the string "undefined", which
   // would change every token for a plan without CI.
-  const body = { repo: target.repo, branch: target.branch, ops, ...(ci ? { ci } : {}) }
+  const body = { repo: target.repo, branch: target.branch, ops, ...(ci ? { ci } : {}), ...(profile ?? {}) }
   const text = canonical(body)
   return createHash('sha256').update(text).digest('hex').slice(0, 12)
 }
@@ -974,12 +1007,22 @@ function readRepo(call, fullName) {
   return parseOk(call(['api', `repos/${fullName}`]), 'repo')
 }
 
-export function gatherFacts(call, info, requested) {
+function completePr(pr) {
+  if (!Number.isSafeInteger(pr?.number) || pr.number <= 0 || typeof pr.isDraft !== 'boolean' ||
+      !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state) || typeof pr.headRefName !== 'string' || !pr.headRefName || !Array.isArray(pr.statusCheckRollup)) return false
+  return pr.statusCheckRollup.every(item => isStatusContext(item)
+    ? typeof item.context === 'string' && item.context.length && typeof item.state === 'string' && item.state.length
+    : typeof item.name === 'string' && item.name.length && typeof item.status === 'string' && item.status.length &&
+      (item.status !== 'COMPLETED' || (typeof item.conclusion === 'string' && item.conclusion.length)))
+}
+
+export function gatherFacts(call, info, requested, { profiles, local = false, verified = false } = {}) {
   // The response's own name is the one later calls and writes use.
   const fullName = info.full_name ?? requested
   const branch = encodeURIComponent(info.default_branch)
 
-  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]))
+  const useLocal = local || profiles?.has(fullName.toLowerCase())
+  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]), useLocal || verified, verified)
   if (protection.kind === 'error') throw new Error(`branch protection: ${protection.message}`)
 
   const prs = parseOk(
@@ -987,16 +1030,22 @@ export function gatherFacts(call, info, requested) {
     'pull requests'
   )
 
+  if (verified && (!Array.isArray(prs) || !prs.every(completePr))) throw new Error('incomplete pull requests')
+
   const treeRes = call(['api', `repos/${fullName}/git/trees/${branch}?recursive=1`])
   let testFileCount = 0
   let testFilesTruncated = false
   let treePaths = []
   if (treeRes.code === 0) {
     const tree = JSON.parse(treeRes.stdout)
+    if (verified && (tree.truncated !== false || !Array.isArray(tree.tree) ||
+        !tree.tree.every(item => typeof item?.path === 'string' && item.path.length && ['blob', 'tree', 'commit'].includes(item.type)))) {
+      throw new Error('incomplete file tree')
+    }
     treePaths = (tree.tree ?? []).filter((t) => t.type === 'blob').map((t) => t.path)
     testFileCount = countTestFiles(treePaths)
     testFilesTruncated = tree.truncated === true
-  } else if (parseError(treeRes).status !== 409) {
+  } else if (verified || parseError(treeRes).status !== 409) {
     // 409 is an empty repo, which has no files to count.
     throw new Error(`file tree: ${parseError(treeRes).message}`)
   }
@@ -1006,6 +1055,10 @@ export function gatherFacts(call, info, requested) {
     'labels'
   )
 
+  if (verified && (!Array.isArray(labelPages) || !labelPages.length || !labelPages.every(page =>
+    Array.isArray(page) && page.every(label => typeof label?.name === 'string' && label.name.length)))) {
+    throw new Error('incomplete labels')
+  }
   const labels = labelPages.flat()
 
   // A truncated listing cannot prove the file is there, so it does not count.
@@ -1015,6 +1068,7 @@ export function gatherFacts(call, info, requested) {
 
   return {
     fullName,
+    ...(useLocal ? { profile: 'local' } : {}),
     defaultBranch: info.default_branch,
     visibility: info.private ? 'private' : 'public',
     allowAutoMerge: info.allow_auto_merge === true,
@@ -1036,7 +1090,7 @@ export function gatherFacts(call, info, requested) {
   }
 }
 
-export function collect(run) {
+export function collect(run, state) {
   const call = guarded(run)
   requireGh(call)
 
@@ -1047,9 +1101,10 @@ export function collect(run) {
   )
   const repos = selectRepos(pages.flat(), login)
 
+  const profiles = localProfiles(state)
   const entries = repos.map((r) => {
     try {
-      const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name)
+      const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name, { profiles })
       return { repo: r.full_name, facts, result: evaluate(facts) }
     } catch (err) {
       return { repo: r.full_name, error: err.message }
@@ -1083,6 +1138,7 @@ export function render({ login, entries }) {
     }
     const { facts, result } = e
     lines.push(`${e.repo}: ${result.state}`)
+    if (facts.profile === 'local') lines.push('  profile: local')
     lines.push(`  visibility: ${facts.visibility}`)
     lines.push(`  protection: ${PROTECTION_LABELS[facts.protection.kind]}`)
     lines.push(`  auto merge: ${facts.allowAutoMerge ? 'on' : 'off'}`)
@@ -1114,7 +1170,7 @@ export function render({ login, entries }) {
 const NAME_PART = /^[A-Za-z0-9_.-]+$/
 const validPart = (p) => NAME_PART.test(p) && !p.startsWith('-') && !p.startsWith('.')
 
-const USAGE = 'usage: repo-guard.mjs apply <repo> [--install <cmd> --test <cmd>] [--confirm <token>]'
+const USAGE = 'usage: repo-guard.mjs apply <repo> [--local] [--install <cmd> --test <cmd>] [--confirm <token>]'
 
 // Line breaks and the characters YAML does not allow at all (the C0 and C1
 // controls, U+FFFE, U+FFFF, a lone surrogate) would break the one-line `run:`
@@ -1123,12 +1179,15 @@ const USAGE = 'usage: repo-guard.mjs apply <repo> [--install <cmd> --test <cmd>]
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffe\uffff\ud800-\udfff]/u
 
 function parseApplyArgs(argv) {
+  let local = false
   let confirm = null
   const commands = { '--install': null, '--test': null }
   const repos = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--confirm') {
+    if (a === '--local' && !local) {
+      local = true
+    } else if (a === '--confirm') {
       const value = argv[i + 1]
       if (confirm !== null || value === undefined || value.startsWith('-')) return { error: `${USAGE} (--confirm needs one token)` }
       confirm = value
@@ -1155,7 +1214,7 @@ function parseApplyArgs(argv) {
   const parts = repos[0].split('/')
   if (parts.length > 2 || !parts.every(validPart)) return { error: `refusing: invalid repo name: ${repos[0]}` }
   return {
-    confirm,
+    confirm, local,
     install: commands['--install'],
     test: commands['--test'],
     owner: parts.length === 2 ? parts[0] : null,
@@ -1207,9 +1266,10 @@ export function opText(op) {
   return `${op.method} ${op.path}${name === null ? '' : ` (${name})`}`
 }
 
-export function planText(target, plan, ops, token, ci) {
-  const labelsOnly = !ci && plan.changes.length === 0
+export function planText(target, plan, ops, token, ci, profile) {
+  const labelsOnly = !profile && !ci && plan.changes.length === 0
   const lines = [`${target.repo}: ${labelsOnly ? 'labels to create or fix' : 'not set up'} (default branch ${target.branch})`]
+  if (profile?.pendingMark) lines.push('mark this machine for the local profile')
   if (ci) lines.push(...ciText(ci))
   const labelOps = ops.filter((op) => labelOpName(op) !== null)
   if (labelOps.length > 0) {
@@ -1620,7 +1680,7 @@ export const SYSTEM_CLOCK = {
   },
 }
 
-export function runApply(run, argv, clock = SYSTEM_CLOCK) {
+export function runApply(run, argv, clock = SYSTEM_CLOCK, state) {
   const args = parseApplyArgs(argv)
   if (args.error) return { code: 2, text: `${args.error}\n` }
 
@@ -1637,17 +1697,25 @@ export function runApply(run, argv, clock = SYSTEM_CLOCK) {
   }
 
   const requested = `${login}/${args.name}`
-  let facts
+  let facts, marked
   try {
     const info = readRepo(call, requested)
     if (info.owner?.type !== 'User') return refusal(`${requested} is owned by an organization or an unknown owner type, not a user`)
     if (info.owner?.login?.toLowerCase() !== login.toLowerCase()) return refusal(`the repo owner is ${info.owner?.login}, not ${login}`)
     if (info.archived === true) return refusal(`${requested} is archived`)
-    facts = gatherFacts(call, info, requested)
+    let profiles
+    try {
+      profiles = args.local ? readLocalRepos(state) : localProfiles(state)
+    } catch (err) {
+      return readFailure(`local profile list: ${err.message}`)
+    }
+    facts = gatherFacts(call, info, requested, { profiles, local: args.local })
+    marked = profiles.has(facts.fullName.toLowerCase())
   } catch (err) {
     return readFailure(err.message)
   }
 
+  const profile = args.local || marked ? { profile: 'local', pendingMark: !marked } : null
   const target = { repo: facts.fullName, branch: facts.defaultBranch }
   const plan = planChanges(facts)
   if (plan.blocked) return refusal(`${target.repo} is blocked: ${plan.blocked}`)
@@ -1656,16 +1724,28 @@ export function runApply(run, argv, clock = SYSTEM_CLOCK) {
     return { code: 2, text: `${USAGE} (--install and --test apply only to a repo that needs CI)\n` }
   }
   const ops = buildWrites(target, facts)
-  if (ops.length === 0) return { code: 0, text: `${target.repo}: set up, nothing to change\n` }
+  if (ops.length === 0 && !profile?.pendingMark) {
+    if (profile && args.confirm !== null) return { code: 2, text: 'plan changed since it was shown, nothing written\n' }
+    return { code: 0, text: `${target.repo}: set up, nothing to change\n` }
+  }
   const signed = signedCommitsRefusal(target, facts, ops)
   if (signed) return signed
-  const token = confirmToken(target, ops)
-  if (args.confirm === null) return { code: 0, text: planText(target, planChanges(factsAfterApply(facts)), ops, token) }
+  const token = confirmToken(target, ops, undefined, profile)
+  if (args.confirm === null) return { code: 0, text: planText(target, planChanges(factsAfterApply(facts)), ops, token, undefined, profile) }
   if (args.confirm !== token) return { code: 2, text: 'plan changed since it was shown, nothing written\n' }
 
   const lines = []
+  if (profile?.pendingMark) {
+    try {
+      addLocalRepo(state, facts.fullName)
+      lines.push('marked this machine for the local profile')
+    } catch (err) {
+      return { code: 1, text: `could not save local mark: ${err.message}\n` }
+    }
+  }
   const failed = writeOps(writeGuarded(run, target), ops, lines)
-  return rereadAndReport(call, login, target, lines, failed)
+  if (failed && profile) lines.push('local mark remains; retry with plain Apply')
+  return rereadAndReport(call, login, target, lines, failed, profile ? state : undefined)
 }
 
 // Writes the ops in order and stops at the first failure. Returns whether it
@@ -1696,9 +1776,12 @@ function writeOps(write, ops, lines, alreadyDone = () => false) {
 
 // Re-reads through the read guard so the printed state is what GitHub holds.
 // The exit code is 0 only when no write failed and the repo reads as set up.
-function rereadAndReport(call, login, target, lines, failed) {
+function rereadAndReport(call, login, target, lines, failed, state) {
   try {
-    const after = gatherFacts(call, readRepo(call, target.repo), target.repo)
+    const after = gatherFacts(call, readRepo(call, target.repo), target.repo, { local: !!state })
+    if (state) {
+      if (!readLocalRepos(state).has(after.fullName.toLowerCase())) throw new Error('local mark is missing')
+    }
     const result = evaluate(after)
     lines.push(render({ login, entries: [{ repo: target.repo, facts: after, result }] }).trimEnd())
     return { code: !failed && result.state === 'set up' ? 0 : 1, text: lines.join('\n') + '\n' }
@@ -2084,7 +2167,7 @@ export function main(argv = process.argv.slice(2)) {
       let failed = false
       let printed = false
       try {
-        const result = collect(ghRunner)
+        const result = collect(ghRunner, machineState())
         process.stdout.write(render(result))
         printed = true
         if (result.entries.some((e) => e.error !== undefined)) failed = true
@@ -2097,7 +2180,7 @@ export function main(argv = process.argv.slice(2)) {
       process.stdout.write((printed ? '\n' : '') + renderConfigDirs(config))
       if (failed || config.failed) process.exitCode = 1
     } else if (argv[0] === 'apply') {
-      const out = runApply(ghRunner, argv.slice(1))
+      const out = runApply(ghRunner, argv.slice(1), SYSTEM_CLOCK, machineState())
       process.stdout.write(out.text)
       process.exitCode = out.code
     } else if (argv[0] === 'statuses') {

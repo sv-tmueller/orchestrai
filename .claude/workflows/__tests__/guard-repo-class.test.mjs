@@ -33,7 +33,8 @@ const UPGRADE = 'Upgrade to GitHub Pro or make this repository public to enable 
 
 const TIDY_PROTECTION = json({
   required_status_checks: { strict: false, contexts: ['Unit tests'] },
-  required_pull_request_reviews: {},
+  required_pull_request_reviews: { required_approving_review_count: 0 },
+  allow_deletions: { enabled: false },
   allow_force_pushes: { enabled: false },
   enforce_admins: { enabled: true },
 })
@@ -1405,4 +1406,21 @@ describe('defaultStateDir', () => {
       assert.equal(defaultStateDir({ env: { XDG_STATE_HOME }, home: '/home/example' }), '/home/example/.local/state/orchestrai')
     }
   })
+})
+
+test('fresh local lookup follows the canonical repo and verifies protection', () => {
+  const answers = personal('renamed', { info: { allow_auto_merge: false } })
+  const table = { ...ME, ...answers, 'api repos/octo/widget-api': answers['api repos/octo/renamed'] }
+  const path = `${STATE}/local-repos.json`
+  const files = new Map()
+  const check = () => lookup({ table, files, noSession: true }).got.repoClass
+  assert.equal(check(), 'personal-not-set-up')
+  files.set(path, JSON.stringify({ repos: ['OCTO/RENAMED'] }))
+  assert.equal(check(), 'personal-set-up')
+  files.set(path, JSON.stringify({ repos: ['octo/renamed', '../bad'] }))
+  assert.equal(check(), 'personal-not-set-up')
+  files.set(path, JSON.stringify({ repos: ['octo/renamed'] }))
+  assert.equal(lookup({ table, files, noSession: true, readThrows: true }).got.repoClass, 'personal-not-set-up')
+  table['api repos/octo/renamed/branches/main/protection'] = fail(404, 'Branch not protected')
+  assert.equal(check(), 'personal-not-set-up')
 })

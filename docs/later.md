@@ -1,0 +1,2 @@
+- Guard local profile: an interrupted writer can leave local-repos.json.lock behind and prevent new marks.
+- Update the legacy README orientation list. AGENTS.md no longer has a repo layout section.

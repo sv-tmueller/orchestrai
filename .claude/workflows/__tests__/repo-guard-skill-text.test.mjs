@@ -246,3 +246,10 @@ describe('the text matches the script', () => {
     })
   })
 })
+
+test('local Apply usage covers both confirmation and the machine mark', () => {
+  assert.match(text, /apply <repo> --local/)
+  assert.match(text, /--local --confirm <token>/)
+  assert.match(text, /each machine/)
+  assert.match(text, /new workflow/)
+})

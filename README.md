@@ -1,25 +1,49 @@
 # OrchestrAI
 
-A tool-independent AI-team-orchestrator: a ready-made agent team that takes
-GitHub issues to ready PRs through a flat-star light flow (a developer, then
-a reviewer for bigger or risky work; an architect on demand). Runs on two
-hosts:
+Thomas uses OrchestrAI to build changes in personal repositories with Claude Code
+or Codex. Both hosts read the same local workflow in [AGENTS.md](AGENTS.md).
+The plugin supplies skills. The target repository selects the workflow.
 
-- **Claude Code** via the plugin marketplace (Opus/Sonnet; Fable is a
-  main-window user choice only, never pinned)
-- **Hermes Agent** via a Hermes skill (GLM-5-3 and DeepSeek by default, or
-  any configured model)
+## Install
 
-A Codex adapter (subscription auth, o3/gpt-5.6) is built but not yet
-live-tested.
+In Claude Code run:
 
-For what the team costs and catches against just asking an LLM to plan and
-execute a task in one pass, and when plain plan-and-execute is the better
-choice, see `docs/why-the-team.md`.
+```text
+/plugin marketplace add sv-tmueller/orchestrai
+/plugin install orchestrai@orchestrai
+```
 
-## How the team works
+In a shell with Codex CLI run:
 
-The same flow runs on every host (`docs/architecture/light-flow.md`).
+```sh
+codex plugin marketplace add sv-tmueller/orchestrai
+codex plugin add orchestrai@orchestrai
+```
+
+Enable Superpowers on the host for brainstorming, writing-plans and
+executing-plans. Follow the [personal project setup](NEW-PROJECT-SETUP.md)
+to select local flow and preview guard changes.
+
+## From idea to milestone
+
+1. Read the milestone and feedback. Agree on the change. Branch from `next`
+   before committing a design. The owner approves the design, then the plan.
+2. One developer executes the plan test-first and pushes after each task.
+   One reviewer checks the branch against its starting commit and fixes only
+   failures of the agreed outcome, crashes or data loss. Record the outcome.
+3. The owner tries the build and merges kept plans into `next`. Open one milestone PR
+   from `next` to `main`, run the full suite, wait for required checks and merge
+   with a merge commit. Each plan branch stays available without its own PR.
+
+For an obvious low-risk edit, show the exact change for approval, make it on
+its own branch, verify and report. This skips the design, plan and review.
+
+The sections below cover the older issue workflow and its host adapters.
+Use them only when the owner requests that workflow.
+
+## Legacy issue workflow (explicit opt-in)
+
+The issue workflow uses the legacy adapter for each host (`docs/architecture/light-flow.md`).
 Models are abstracted through tiers
 (judgment, worker, lead); each host's adapter table maps tiers to concrete
 models. The lead session routes every handoff; role agents never call each
@@ -105,14 +129,13 @@ review gate says so, and at most 2 fix rounds.
 - `docs/architecture/light-flow.md` - the flow itself: advisor, issue body,
   kickoff, review gate, merge gate, resume.
 - `.claude/process-core.md` - neutral rules (issues, branches, sizing,
-  commits, tests, CI, writing style). Imported by the repo `CLAUDE.md`;
-  `AGENTS.md` names it for other harnesses.
+  commits, tests, CI, writing style). Load it for an explicit issue run.
 - `AGENTS.md` - the repo's orientation for every harness and seat (what the
   repo is, where decisions live, code style, layout, useful commands).
-  `CLAUDE.md` is a thin import of it plus the Claude-only lines.
+  `CLAUDE.md` is a thin import of it.
 - `NEW-PROJECT-SETUP.md` - once-per-repo adoption checklist.
 
-## Repo guard
+## Legacy issue workflow guard
 
 Claude Code only. Auto merge is safe only on a repo where nothing can reach the
 default branch without passing the checks. `/tm-repo-guard` reads your repos
@@ -278,7 +301,7 @@ If a required check is renamed or retired, no PR can report it, so PRs wait
 and do not merge. Run Apply again. The newest finished PR now decides the
 list, so the old check drops out and the new one comes in.
 
-## Zone 1: Claude Code
+## Legacy issue workflow on Claude Code
 
 ### Install
 
@@ -289,9 +312,8 @@ Via the marketplace (recommended):
 /plugin install orchestrai@orchestrai
 ```
 
-Installs the agents and all 5 skills under the `orchestrai` namespace
-(e.g. `/orchestrai:tm-kickoff`). Wire the process docs into your
-config-dir `CLAUDE.md`:
+Installs the agents and skills under the `orchestrai` namespace
+(e.g. `/orchestrai:tm-kickoff`). For an explicit issue run, load the process docs in that session:
 
 ```text
 @plugins/marketplaces/orchestrai/.claude/process-core.md
@@ -564,7 +586,7 @@ each tier uses.
 
 Full docs: `docs/architecture/hermes-adapter.md`.
 
-## Codex (subscription auth)
+## Legacy Codex adapter (subscription auth)
 
 The Codex adapter runs the same pipeline on OpenAI's Codex CLI with
 ChatGPT subscription auth (Plus/Pro), no metered API keys. Verified in

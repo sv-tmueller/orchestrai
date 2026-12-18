@@ -1,15 +1,3 @@
-/**
- * Pins the split between the two orientation files (issue #429, batch #603).
- *
- * AGENTS.md is the one orientation file for every harness. CLAUDE.md is a thin
- * import of it plus the Claude-only lines. Six checks keep that split honest:
- * the imports are there and in order, no section is written twice, AGENTS.md
- * still has the "Useful commands" section the developer, the reviewer and the adapter prompts
- * cite, AGENTS.md stays free of Claude's import syntax, CLAUDE.md points a
- * reader at AGENTS.md from the paragraph that names "Useful commands", and the
- * AGENTS.md Guardrails section states the line-cap payment rule (issue #694).
- */
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -24,12 +12,8 @@ const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8')
 
 const headings = (text) => text.split('\n').filter((l) => /^#{2,3} /.test(l))
 
-test('CLAUDE.md imports AGENTS.md, process-core.md and team-guide.md, in that order', () => {
-  const lines = claude.split('\n')
-  const at = ['@AGENTS.md', '@.claude/process-core.md', '@.claude/team-guide.md']
-    .map((line) => lines.indexOf(line))
-  assert.ok(at.every((i) => i >= 0), `an import line is missing: ${at}`)
-  assert.deepEqual(at, [...at].sort((a, b) => a - b), 'the imports are out of order')
+test('Claude loads only the shared local instructions', () => {
+  assert.equal(claude.trim(), '@AGENTS.md')
 })
 
 test('no ## or ### heading appears in both files', () => {
@@ -52,10 +36,20 @@ test('AGENTS.md uses no @ import syntax', () => {
   assert.equal(agents.match(/(?:^|\s)@(?:[^\s\\]|\\ )+/), null)
 })
 
-test('the CLAUDE.md paragraph that names Useful commands also names AGENTS.md', () => {
-  const paragraph = claude.split(/\n\s*\n/).find((p) => p.includes('Useful commands'))
-  assert.ok(paragraph, 'no CLAUDE.md paragraph names "Useful commands"')
-  assert.ok(paragraph.includes('AGENTS.md'), 'that paragraph does not name AGENTS.md')
+test('local plans keep approval gates and an owner keep decision', () => {
+  assert.match(agents, /approve the design/i)
+  assert.match(agents, /approve the plan/i)
+  assert.match(agents, /decides whether to keep/i)
+})
+
+test('the shortcut needs approval of the exact edit before implementation', () => {
+  assert.match(agents, /show the exact edit/i)
+  assert.match(agents, /wait for approval/i)
+})
+
+test('inbox closure and legacy routing require explicit requests', () => {
+  assert.match(agents, /confirm before closing/i)
+  assert.match(agents, /explicitly requests the issue workflow/i)
 })
 
 test('AGENTS.md Guardrails states the payment rule for a file with a line-cap test', () => {
@@ -74,4 +68,28 @@ test('AGENTS.md Guardrails states the payment rule for a file with a line-cap te
   ]) {
     assert.ok(rule.includes(part), `the Guardrails rule is missing "${part}"`)
   }
+})
+
+const readme = readFileSync(join(root, 'README.md'), 'utf8')
+const setup = readFileSync(join(root, 'NEW-PROJECT-SETUP.md'), 'utf8')
+
+test('the local entry point gives installation commands for both hosts', () => {
+  for (const command of [
+    '/plugin marketplace add sv-tmueller/orchestrai',
+    '/plugin install orchestrai@orchestrai',
+    'codex plugin marketplace add sv-tmueller/orchestrai',
+    'codex plugin add orchestrai@orchestrai',
+  ]) assert.ok(readme.includes(command), command)
+})
+
+test('personal setup preserves repo rules and scopes the guard to the machine', () => {
+  for (const rule of [/organization-owned/i, /existing project rules/i,
+    /apply <owner>\/<repo> --local/, /each machine/i, /shared admin/i]) {
+    assert.match(setup, rule)
+  }
+})
+
+test('the local release uses one checked milestone PR and a merge commit', () => {
+  assert.match(readme, /one milestone PR/i)
+  assert.match(readme, /merge commit/i)
 })

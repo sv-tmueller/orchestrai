@@ -1,6 +1,53 @@
 # New-project setup
 
-Run once when adopting the orchestrai plugin into an existing repo.
+Use local flow on a personally owned repo. Exclude organization-owned
+repositories. Install OrchestrAI using the [host commands](README.md#install)
+and enable Superpowers. Installing skills leaves repository instructions alone.
+
+## Select the local workflow
+
+1. Bring the local flow and scope rules from [AGENTS.md](AGENTS.md) into the
+   target repo’s AGENTS.md. Keep its existing project rules, commands, tests
+   and CI. Move any unique project rules from CLAUDE.md into AGENTS.md before
+   reducing CLAUDE.md to the single line `@AGENTS.md`.
+2. Inspect user-level instructions on each host. Remove only imports of
+   orchestrai’s process-core.md and team-guide.md that force the issue
+   workflow. Keep every unrelated instruction. Restart the session.
+3. Create and publish the integration branch `next` from the default branch
+   if it does not exist. Set `Flow: local` and `Integration branch: next`.
+   Write the goal, Done means and planned work in docs/milestone.md. Use
+   docs/feedback.md for trial notes and docs/later.md for deferred ideas.
+4. Work on plan branches. Approve the design and plan separately, try the
+   reviewed build and merge kept plans into next. Release the milestone
+   through one checked PR to main with a merge commit.
+
+## Preview the local guard
+
+In Claude Code invoke `/orchestrai:tm-repo-guard apply <owner>/<repo> --local`.
+In Codex use the `$` picker to select `orchestrai:tm-repo-guard` with the same
+arguments. Resolve helper scripts beside the selected installed SKILL.md and
+run from the target checkout. Confirm the preview with the owner, even for
+a mark alone. Only after approval run the confirmation with its token.
+Mark each machine that runs the guard and start a fresh session.
+
+Local Apply protects the default branch, preserves existing CI checks and
+removes the legacy orchestrai/review requirement. It skips flow labels, CI
+installation and merge settings. Keep merge commits available for releases.
+The local guard is advisory. With shared admin credentials it cannot enforce
+isolation against an agent with the same access.
+
+## Triage the inbox on request
+
+Use `/orchestrai:tm-inbox` in Claude Code or pick `orchestrai:tm-inbox`
+in Codex. Review the preview and hold ambiguous entries. Approve the exact
+backlog lines before saving on a plan branch. Keep the private receipt.
+After the owner integrates the branch, use the receipt on a separate request
+to verify those lines on remote next. Show the eligible numbers and obtain a
+separate yes for that exact list before closing any issues.
+
+## Legacy issue workflow (explicit opt-in)
+
+The remaining steps apply only to repos using the old issue workflow.
 
 The one command that sets a repo up is `/tm-repo-guard apply <owner>/<name>`
 (section 5). After the plugin is installed (section 2), it creates the six
