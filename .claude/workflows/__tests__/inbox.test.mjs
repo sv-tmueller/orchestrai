@@ -156,3 +156,28 @@ test('skill carries reviewed evidence into a later session', () => {
   const guide = fs.readFileSync(skill,'utf8')
   for (const phrase of ['private receipt','outside the repository','absolute path','read docs/later.md']) assert.ok(guide.includes(phrase))
 })
+for (const change of ['issue','next']) test('stop when ' + change + ' changes during the final comment read', t => {
+  const {f,input,writes,close} = closure(t)
+  const {token} = close()
+  let reads = 0
+  const result = f.run('close', input, token, (path,pages,write) => {
+    if (write) writes.push(path)
+    const value = f.api(path,pages)
+    if (path === 'repos/octo/game/issues/1/comments?per_page=100' && ++reads === 2) {
+      if (change === 'issue') f.rows.set('repos/octo/game/issues/1', {...issue(1),title:'edited',updated_at:'later'})
+      else f.rows.get('repos/octo/game/git/ref/heads/next').object.sha = 'b'.repeat(40)
+    }
+    return value
+  })
+  assert.deepEqual(writes,[])
+  assert.deepEqual(result.failed,[1])
+  assert.deepEqual(result.remaining,[1,2])
+})
+test('preview distinguishes an empty issue body from an incomplete response', t => {
+  const f = fixture(t)
+  const row = f.rows.get('repos/octo/game/issues?state=open&per_page=100')[1][0]
+  row.body = null
+  assert.equal(f.run().issues[1].body,null)
+  delete row.body
+  assert.throws(() => f.run(), /Unexpected issue/)
+})

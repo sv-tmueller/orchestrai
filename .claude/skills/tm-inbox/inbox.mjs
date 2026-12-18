@@ -40,7 +40,8 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
     user.login === repo.owner.login && name.split('/')[0] === user.login, 'Expected owned canonical repository')
   function discussion(row) {
     requireThat(numberOK(row.number) && numberOK(row.id) && row.repository_url === 'https://api.github.com/' + base &&
-      !row.pull_request && row.state === 'open' && typeof row.title === 'string' && typeof row.updated_at === 'string', 'Unexpected issue identity or revision')
+      !row.pull_request && row.state === 'open' && (row.body === null || typeof row.body === 'string') &&
+      typeof row.title === 'string' && typeof row.updated_at === 'string', 'Unexpected issue identity or revision')
     const comments = api(base + '/issues/' + row.number + '/comments?per_page=100', true)
     requireThat(comments.length === row.comments && new Set(comments.map(c => c.id)).size === comments.length &&
       comments.every(c => numberOK(c.id) && typeof c.updated_at === 'string' && typeof c.body === 'string'), 'Incomplete comments')
@@ -60,15 +61,23 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
       requireThat(file.type === 'file' && file.path === 'docs/later.md' && !file.target && file.encoding === 'base64' && typeof file.content === 'string', 'Missing remote backlog')
       return {sha:ref.object.sha, lines:Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/)}
     }
-    function status(item, remote) {
+    function status(item, remote, beforeWrite = false) {
       const path = base + '/issues/' + item.number
       const row = api(path)
       requireThat(row.number === item.number && row.repository_url === 'https://api.github.com/' + base, 'Wrong issue identity')
       if (row.pull_request) return 'held'
       if (row.state === 'closed') return 'skipped'
       const prefix = '- [#' + item.number + '](https://github.com/' + name + '/issues/' + item.number + ') '
-      return typeof item.line === 'string' && item.line.startsWith(prefix) && item.line.length > prefix.length &&
-        remote.lines.includes(item.line) && discussion(row).digest === item.digest ? 'eligible' : 'held'
+      const eligible = typeof item.line === 'string' && item.line.startsWith(prefix) && item.line.length > prefix.length &&
+        remote.lines.includes(item.line) && discussion(row).digest === item.digest
+      if (eligible && beforeWrite) {
+        // Comment pagination can outlast the issue revision or the integration tip.
+        const latest = api(path)
+        const fields = ['id','number','repository_url','state','title','body','updated_at','comments']
+        requireThat(!latest.pull_request && fields.every(key => latest[key] === row[key]) &&
+          api(base + '/git/ref/heads/next').object.sha === remote.sha, 'Evidence changed')
+      }
+      return eligible ? 'eligible' : 'held'
     }
     const remote = evidence()
     const result = {eligible:[],held:[],skipped:[],closed:[],failed:[],remaining:[]}
@@ -79,7 +88,7 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
     for (const item of input.items.filter(i => result.eligible.includes(i.number))) {
       try {
         const current = evidence()
-        requireThat(current.sha === remote.sha && status(item,current) === 'eligible','Evidence changed')
+        requireThat(current.sha === remote.sha && status(item,current,true) === 'eligible','Evidence changed')
         const closed = api(base + '/issues/' + item.number,false,true)
         requireThat(closed.number === item.number && closed.state === 'closed' && !closed.pull_request &&
           closed.repository_url === 'https://api.github.com/' + base,'Unverified closure')
