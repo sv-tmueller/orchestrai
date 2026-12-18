@@ -83,3 +83,49 @@ seat unchanged.
   to make room. A seat that cannot fit the change reports `NEEDS_CONTEXT` with
   the line arithmetic. Raising a cap is the owner's decision. Reasons:
   `docs/superpowers/specs/2026-12-13-line-cap-payment-design.md`.
+
+## Local flow
+
+- Flow: local
+- Integration branch: next
+
+These rules run the local flow rework and every plan on `next` (brief:
+`docs/superpowers/specs/2026-12-18-local-flow-rework-brief.md`). For that work
+they win over `.claude/process-core.md` and `.claude/team-guide.md` wherever
+the two disagree: the unit of work is a plan file, not a GitHub issue, and
+`/tm-advisor` and `/tm-kickoff` are not used.
+
+Local flow rules:
+
+- Execute plans with superpowers:executing-plans, never subagent-driven-development.
+- Cut each plan branch from the integration branch before the design file is committed. Design, plan, code and "## Outcome" are all committed on the plan branch. Write the branch's start commit into the plan as "Review base:".
+- A plan is at most about one of the old size:M issues (1 to 3 human hours). Split a bigger idea into plans before the first one starts.
+- Models: the session's model is the higher tier. Dispatch the builder check and the reviewer on it. Dispatch the developer one tier lower (Fable to Opus, Opus to Sonnet). Never dispatch anything on a model above the session's.
+- Effort: medium for the session and every sub-agent.
+- Developer, reviewer and builder check are general-purpose sub-agents. Never use the agent types named developer or reviewer: they belong to the old flow.
+- The developer sub-agent executes the whole plan with superpowers:executing-plans. One developer run per plan, never one per task. More than one developer only for "Parallel groups" that Thomas confirmed in the plan: at most three, disjoint files, one worktree each, merged by the reviewer.
+- The developer stops after the last task's ledger line and reports. It does not run the final review, the fix pass, the ledger cleanup or superpowers:finishing-a-development-branch.
+- The reviewer may edit. It fixes findings that pass the gate below itself, each with a failing-then-passing test, commits them, and runs the check suite once at the end. It does not refactor, rename, or restyle.
+- Wrong direction: if the build does not do what "Done means" asks, or a fix would mean rewriting a task, the reviewer fixes nothing, reports, and stops. Thomas decides.
+- The reviewer's report lists every fix with its test, and everything it left alone.
+- The final review covers Review base..HEAD only.
+- Push the plan branch to origin after each completed task. It is not a shared branch.
+- At finish: keep the plan branch and push it. No PR. Do not show the finish menu.
+- Before deleting the ledger: append "## Outcome" to the plan file (rulings, deferred minors, not verified) and commit it.
+- Never push or merge to main or to the integration branch. Thomas merges kept plans into the integration branch. main changes only by the milestone PR.
+- The milestone PR is merged with a merge commit, never squash or rebase.
+- GitHub issues are an inbox, not work. Read them only when Thomas says so, then copy each open one to docs/later.md as one line and close it.
+- Notes from trying the build live in docs/feedback.md; read it before proposing work.
+- docs/milestone.md names the current milestone, its "Done means", and its plans. Read it before proposing work; say whether a new idea belongs to it, to docs/later.md, or to the next milestone.
+
+Scope rules:
+
+- Every design states "Done means" (a short checklist) and "Not now" (what is left out on purpose).
+- Build to "Done means" and stop. Do not improve beyond it.
+- Anything noticed on the way that "Done means" does not need goes to docs/later.md as one line and is not worked on in this plan.
+- Tests: write the tests "Done means" needs. No tests for cases outside it.
+- Docs: write the docs "Done means" needs. Do not correct or extend other docs in this plan; note them in docs/later.md.
+- Review Focus in a plan: at most two lines, only for crashes or lost data.
+- In the final review, only findings that break "Done means", crash, or lose data enter the fix pass. Everything else goes to docs/later.md. Do not re-grade other findings upward.
+- A ruling may narrow the work or keep it the same size. A ruling that would widen it is a stop: report and ask.
+- If the same check fails after two fix attempts, stop and report instead of digging.
