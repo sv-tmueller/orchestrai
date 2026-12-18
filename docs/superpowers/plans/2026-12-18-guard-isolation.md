@@ -57,10 +57,10 @@ start or write after permission is lost.
 
 ### Task 2. Isolate the trial worker
 
-- [ ] Add failing checks in the same test file for separate service users,
+- [x] Add failing checks in the same test file for separate service users,
       separate credentials, a required ordered startup check on every run,
       no retained success and no shell arguments from the workspace.
-- [ ] Add `ops/guard/orchestrai-check.service` and
+- [x] Add `ops/guard/orchestrai-check.service` and
       `ops/guard/orchestrai-trial.service`. Use distinct unprivileged
       accounts. Use a oneshot check without RemainAfterExit. Require and
       order it before the worker. Use system units and absolute executable
@@ -70,14 +70,14 @@ start or write after permission is lost.
       either service an owner shell, SSH agent, privileged socket or MCP
       connector. The worker runs a fixed disposable probe, never user code
       from a production repo.
-- [ ] Document installation and rollback in
+- [x] Document installation and rollback in
       `docs/operations/guard-isolation.md`. Include the reviewed runtime
       file list, reader scope, worker scope, safe secret provisioning and
       checks for writable ancestors, alternate helpers and inherited access.
       Provide a repeatable trial probe in `ops/guard/trial.mjs`. Restrict
       it to the explicitly configured disposable ID and canonical name.
       Refuse redirects. Require independent owner verification of the target.
-- [ ] Verify units with `systemd-analyze verify` in a staged environment.
+- [x] Verify units with `systemd-analyze verify` in a staged environment.
       Run focused tests and `npm test`. Commit and push. Stop at the ledger.
 
 ## Owner-controlled acceptance after review

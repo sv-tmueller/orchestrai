@@ -1,0 +1,24 @@
+[Unit]
+Description=Orchestrai disposable repository check
+
+[Service]
+Type=oneshot
+User=orchestrai-check
+Group=orchestrai-check
+ExecStart=/usr/bin/env -i /usr/bin/node /opt/orchestrai/.claude/guard/launch.mjs
+WorkingDirectory=/
+LoadCredential=reader:/etc/orchestrai/secrets/reader
+TimeoutStartSec=3min
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+InaccessiblePaths=/etc/orchestrai/secrets
+InaccessiblePaths=/var/lib/orchestrai-trial

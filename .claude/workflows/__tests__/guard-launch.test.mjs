@@ -29,3 +29,33 @@ test('reader starts gh with isolated credentials and configuration', t => {
     return { status: 0, stdout: '{}' }
   })(['api', 'user'])
 })
+
+import { readFileSync } from 'node:fs'
+import { validateDisposable, refusal } from '../../../ops/guard/trial.mjs'
+
+test('trial binds its independent disposable identity and classifies only permission refusals', () => {
+  const disposable = { id: 42, name: 'Octo/Game' }
+  validateDisposable(disposable, repository)
+  for (const change of [{ id: 7 }, { full_name: 'Octo/Other' }, { html_url: 'https://other.invalid' }, { default_branch: 'next' }]) {
+    assert.throws(() => validateDisposable(disposable, { ...repository, ...change }))
+  }
+  assert.equal(refusal(403, 'Resource not accessible by personal access token'), true)
+  assert.equal(refusal(403, 'rate limit exceeded'), false)
+  assert.equal(refusal(404, 'Not Found'), false)
+})
+
+test('fresh oneshot gate and worker have isolated credentials and fixed entry points', () => {
+  for (const [role, credential] of [['check', 'reader'], ['trial', 'worker']]) {
+    const unit = readFileSync(new URL('../../../ops/guard/orchestrai-' + role + '.service', import.meta.url), 'utf8')
+    assert.match(unit, new RegExp('^User=orchestrai-' + role + '$', 'm'))
+    assert.match(unit, /^Type=oneshot$/m)
+    assert.doesNotMatch(unit, /RemainAfterExit=yes|ExecCondition|ConditionPath/)
+    assert.equal(unit.match(/^LoadCredential=.*/gm)?.length, 1)
+    assert.ok(unit.includes('LoadCredential=' + credential + ':'))
+    assert.match(unit, /^ExecStart=\/usr\/bin\/env -i \/usr\/bin\/node \/opt\/orchestrai\/[\w./-]+\.mjs$/m)
+    if (role === 'trial') {
+      assert.match(unit, /^Requires=orchestrai-check.service$/m)
+      assert.match(unit, /^After=orchestrai-check.service$/m)
+    }
+  }
+})
