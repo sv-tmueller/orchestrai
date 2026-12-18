@@ -1575,6 +1575,19 @@ describe('collect', () => {
     `api --paginate --slurp repos/octo/${name}/labels?per_page=100`,
   ]
 
+  test('Check reads the machine list once and prints only selected profiles', () => {
+    let reads = 0
+    const state = { stateDir: '/state', local: { read(path) {
+      assert.equal(path, '/state/local-repos.json')
+      reads++
+      return '{"repos":["OCTO/widget-api"]}'
+    } } }
+    const report = render(collect(recordingRunner().run, state))
+    assert.equal(reads, 1)
+    assert.match(report, /octo\/widget-api: set up\n  profile: local/)
+    assert.equal(report.match(/profile:/g).length, 1)
+  })
+
   function recordingRunner(table = responses) {
     const calls = []
     const inputs = []

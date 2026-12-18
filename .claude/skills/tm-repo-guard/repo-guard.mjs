@@ -52,6 +52,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { localProfiles, machineState } from '../../guard/repo-state.mjs'
 import { pathToFileURL } from 'node:url'
 
 // ---------------------------------------------------------------------------
@@ -1044,7 +1045,7 @@ export function gatherFacts(call, info, requested) {
   }
 }
 
-export function collect(run) {
+export function collect(run, state) {
   const call = guarded(run)
   requireGh(call)
 
@@ -1055,9 +1056,11 @@ export function collect(run) {
   )
   const repos = selectRepos(pages.flat(), login)
 
+  const profiles = localProfiles(state)
   const entries = repos.map((r) => {
     try {
       const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name)
+      if (profiles.has(facts.fullName.toLowerCase())) facts.profile = 'local'
       return { repo: r.full_name, facts, result: evaluate(facts) }
     } catch (err) {
       return { repo: r.full_name, error: err.message }
@@ -1091,6 +1094,7 @@ export function render({ login, entries }) {
     }
     const { facts, result } = e
     lines.push(`${e.repo}: ${result.state}`)
+    if (facts.profile === 'local') lines.push('  profile: local')
     lines.push(`  visibility: ${facts.visibility}`)
     lines.push(`  protection: ${PROTECTION_LABELS[facts.protection.kind]}`)
     lines.push(`  auto merge: ${facts.allowAutoMerge ? 'on' : 'off'}`)
@@ -2092,7 +2096,7 @@ export function main(argv = process.argv.slice(2)) {
       let failed = false
       let printed = false
       try {
-        const result = collect(ghRunner)
+        const result = collect(ghRunner, machineState())
         process.stdout.write(render(result))
         printed = true
         if (result.entries.some((e) => e.error !== undefined)) failed = true

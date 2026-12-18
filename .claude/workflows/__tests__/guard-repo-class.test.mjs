@@ -1406,3 +1406,20 @@ describe('defaultStateDir', () => {
     }
   })
 })
+
+test('fresh local lookup follows the canonical repo and verifies protection', () => {
+  const answers = personal('renamed', { info: { allow_auto_merge: false } })
+  const table = { ...ME, ...answers, 'api repos/octo/widget-api': answers['api repos/octo/renamed'] }
+  const path = `${STATE}/local-repos.json`
+  const files = new Map()
+  const check = () => lookup({ table, files, noSession: true }).got.repoClass
+  assert.equal(check(), 'personal-not-set-up')
+  files.set(path, JSON.stringify({ repos: ['OCTO/RENAMED'] }))
+  assert.equal(check(), 'personal-set-up')
+  files.set(path, JSON.stringify({ repos: ['octo/renamed', '../bad'] }))
+  assert.equal(check(), 'personal-not-set-up')
+  files.set(path, JSON.stringify({ repos: ['octo/renamed'] }))
+  assert.equal(lookup({ table, files, noSession: true, readThrows: true }).got.repoClass, 'personal-not-set-up')
+  table['api repos/octo/renamed/branches/main/protection'] = fail(404, 'Branch not protected')
+  assert.equal(check(), 'personal-not-set-up')
+})
