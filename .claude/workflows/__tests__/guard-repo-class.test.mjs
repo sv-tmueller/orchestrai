@@ -33,7 +33,8 @@ const UPGRADE = 'Upgrade to GitHub Pro or make this repository public to enable 
 
 const TIDY_PROTECTION = json({
   required_status_checks: { strict: false, contexts: ['Unit tests'] },
-  required_pull_request_reviews: {},
+  required_pull_request_reviews: { required_approving_review_count: 0 },
+  allow_deletions: { enabled: false },
   allow_force_pushes: { enabled: false },
   enforce_admins: { enabled: true },
 })

@@ -249,8 +249,7 @@ function askGitHub({ call, local, stateDir, key, remote, head }) {
   if (!own || info.archived === true) return result('personal-not-set-up', 'github', where)
 
   try {
-    const facts = gatherFacts(call, info, asked)
-    if (localProfiles({ local, stateDir }).has(facts.fullName.toLowerCase())) facts.profile = 'local'
+    const facts = gatherFacts(call, info, asked, { profiles: localProfiles({ local, stateDir }) })
     const state = evaluate(facts).state
     return result(state === 'set up' ? 'personal-set-up' : 'personal-not-set-up', 'github', where)
   } catch (err) {

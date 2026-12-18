@@ -1532,7 +1532,8 @@ describe('collect', () => {
     'api repos/octo/widget-api': json({ private: false, allow_auto_merge: true, allow_squash_merge: true, default_branch: 'main' }),
     'api repos/octo/widget-api/branches/main/protection': json({
       required_status_checks: { strict: false, contexts: ['Unit tests'] },
-      required_pull_request_reviews: {},
+      required_pull_request_reviews: { required_approving_review_count: 0 },
+      allow_deletions: { enabled: false },
       allow_force_pushes: { enabled: false },
       enforce_admins: { enabled: true },
     }),
@@ -3168,6 +3169,20 @@ describe('runApply', () => {
       const invoke = (...args) => runApply(fake.run, ['widget', ...args], fake.clock, state)
       return { fake, disk, state, invoke }
     }
+
+    test('incomplete protection cannot authorize a local mark or replacement PUT', () => {
+      for (const change of [
+        { allow_force_pushes: undefined }, { allow_deletions: {} },
+        { required_pull_request_reviews: {} },
+        { required_status_checks: { strict: false } },
+        { required_status_checks: { strict: false, contexts: 'lint' } },
+      ]) {
+        const { invoke } = fixture({ protection: { ...SET_UP_PROTECTION, ...change } })
+        const preview = invoke('--local')
+        assert.notEqual(preview.code, 0, preview.text)
+        assert.doesNotMatch(preview.text, /confirm token/)
+      }
+    })
 
     test('mark alone requires a fresh yes, keeps other names and rereads the result', () => {
       const { fake, disk, invoke } = fixture()
@@ -6513,5 +6528,13 @@ test('local protection preserves CI, removes the verdict and skips repo setup', 
   for (const change of [{ protection: { kind: 'none' } }, { protection: { kind: 'unavailable' } },
     { protection: { ...PROTECTED, enforceAdmins: false } }, { defaultBranch: null }]) {
     assert.notEqual(evaluate({ ...ready, ...change }).state, 'set up')
+  }
+})
+
+test('unknown local protection never counts as verified', () => {
+  for (const protection of [{ kind: 'unknown' }, { ...PROTECTED, requiredChecks: undefined },
+    { ...PROTECTED, strict: undefined }]) {
+    const facts = baseFacts({ ...NO_CI, profile: 'local', defaultBranch: 'main', protection })
+    assert.equal(evaluate(facts).state, 'blocked')
   }
 })
