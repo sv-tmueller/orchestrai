@@ -1,6 +1,6 @@
 # Who can choose the local guard profile?
 
-Draft for Thomas. Local flow milestone. The proposed change follows the
+Thomas chose separate privileges for the Local flow milestone. The proposed change follows the
 guard trial at `88ebea3`. Integrate that work into `next` before building.
 
 ## What we verified
@@ -14,7 +14,7 @@ both `personal-set-up` and `organization` without a GitHub read. The offline
 organization list can also waive checks. The command hook is still unwired.
 This is a risk for future enforcement. It has not changed GitHub protection.
 
-## Proposed decision
+## Decision
 
 Thomas controls one list per machine from outside the development account.
 Each entry names a personal repo by GitHub repository ID, its expected
