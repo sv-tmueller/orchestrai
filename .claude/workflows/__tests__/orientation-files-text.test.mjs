@@ -129,3 +129,43 @@ test('the local release uses one checked milestone PR and a merge commit', () =>
   assert.match(readme, /one milestone PR/i)
   assert.match(readme, /merge commit/i)
 })
+
+test('both manifests advertise the same local plugin', () => {
+  const market = JSON.parse(readFileSync(join(root, '.claude-plugin/marketplace.json'), 'utf8'))
+  const plugin = JSON.parse(readFileSync(join(root, '.claude/.claude-plugin/plugin.json'), 'utf8'))
+  assert.equal(market.name, 'orchestrai')
+  assert.equal(market.renames['sv-tmueller'], 'orchestrai')
+  assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [['orchestrai', './.claude']])
+  assert.equal(plugin.name, 'orchestrai')
+  for (const { description } of [market, market.plugins[0], plugin]) {
+    assert.match(description, /local/i)
+    assert.doesNotMatch(description, /role agents|orchestrator team/i)
+  }
+})
+
+test('README advertises both advisor entry points and five local skills', () => {
+  for (const text of [
+    '/orchestrai:tm-advisor', 'orchestrai:tm-advisor',
+    'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-security-audit',
+    '.claude/tools/token-usage.mjs', '--session',
+  ]) assert.ok(readme.includes(text), text)
+  assert.match(readme, /Codex[^.]*`orchestrai:tm-advisor`/)
+  assert.match(readme, /blank[^.]*idea[^.]*resume/i)
+})
+
+test('setup covers the manual route, inbox and local guard limits', () => {
+  for (const pattern of [
+    /prohibit[^.]*advisor[^.]*AGENTS\.md/i,
+    /@AGENTS\.md/, /integration branch `next`/i, /docs\/milestone\.md/,
+    /verify[^.]*remote next/i, /separate[^.]*exact list/i,
+    /check <owner>\/<repo>|check protection/i,
+    /apply <owner>\/<repo>`/, /owner[^.]*confirm/i,
+    /trusted[^.]*`full`/i, /private repo[^.]*protection/i,
+  ]) assert.match(setup.replace(/\s+/g, ' '), pattern)
+})
+
+test('README and setup give only local workflow guidance', () => {
+  for (const doc of [readme, setup]) {
+    assert.doesNotMatch(doc, /legacy issue workflow|tm-kickoff|hermes|\/tm-advisor file|gh issue create|\bcreate[s]? (?:the )?six labels\b/i)
+  }
+})
