@@ -251,3 +251,32 @@ trials if the plugin tree or marketplace changes. The lead commits Outcome
 with rulings, deferred minors and unverified checks before ledger cleanup.
 Push and keep the plan branch. Wait for Thomas's trial and release decision.
 Live migration and cleanup each require separate, explicit approval.
+
+## Outcome
+
+Inbox save and close verify the selected integration branch and commit.
+Existing receipts remain usable with a fresh closure preview. Setup and
+rollout guidance cover both names. OrchestrAI remains on next.
+
+The review of 4d72e7f..d711a28 found one issue. A second integration
+head could appear during the last AGENTS.md read. The fixture recorded
+an attempted closure before the fix and zero after it. Commit 504aac2
+rechecks both heads. No deferred findings.
+
+Repeated all four trials above against 504aac2, plugin tree
+`965528348f6a229d83f6da20034b0c23535aeb39`. Fresh installations and
+upgrades from 338fa51 on Claude Code and Codex each discovered the five
+skills and matched all 71 files. Direct execution of each installation's
+inbox and resolver test files passed 99 of 99 checks. The full repository
+suite passed 3,008 tests.
+
+Two rulings apply. Coordinate writers and check dev is absent immediately
+before migration because Git can skip a lease on an identical tip.
+Use real installed paths for the resolver CLI because invoking a symlink
+in the initial harness could skip the entry point.
+
+Authenticated model behavior, real inbox operations and live branch
+migration remain unverified. Only disposable repositories and isolated
+host profiles were used for trials. Thomas's keep decision, integration,
+release, installed plugin updates, live cutovers and cleanup approvals
+remain separate.
