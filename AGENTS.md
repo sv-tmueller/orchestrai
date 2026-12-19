@@ -3,7 +3,10 @@
 OrchestrAI is Thomas’s personal orchestration plugin for his own repos.
 In Claude Code invoke `/orchestrai:tm-advisor`. In Codex select
 `orchestrai:tm-advisor`. Start with a blank request or an idea.
-Thomas can also use the local flow below directly on either host.
+Thomas can also use the local flow below directly on either host. Start
+from clean main when current instructions allow it. If older instructions
+conflict, open the verified integration branch in a fresh session with
+Thomas's agreement. Follow the manual flow if advisor use is prohibited.
 
 ## Local flow
 
@@ -13,14 +16,14 @@ Thomas can also use the local flow below directly on either host.
 Read the milestone and trial notes before proposing work. Brainstorm with
 Thomas and agree where the idea belongs. Keep each plan to 1 to 3 human
 hours. Split larger work before starting. Use Superpowers brainstorming
-and writing-plans. Cut the plan branch from next before committing the
+and writing-plans. Cut the plan branch from the integration branch before committing the
 design in docs/superpowers/specs/. Record the starting SHA as `Review base:`
 in the plan under docs/superpowers/plans/. On project-sized designs, one
 fresh builder check lists open questions. Ask Thomas to approve the design,
 then write and commit the plan and ask him to approve the plan before building.
 
 For an obvious low-risk change that fits in one message, show the exact edit
-and wait for approval. Make it on its own branch from next, verify, commit,
+and wait for approval. Make it on its own branch from the integration branch, verify, commit,
 push the branch and report. Skip the formal design, plan and review. Use a
 normal plan for uncertain changes or ones affecting safety or data.
 
@@ -41,7 +44,7 @@ subagent-driven-development. Thomas tries the build and decides whether to keep 
 - Before deleting the ledger: append "## Outcome" to the plan file (rulings, deferred minors, not verified) and commit it.
 - Never push or merge to main or to the integration branch. Thomas merges kept plans into the integration branch. main changes only by the milestone PR.
 - The milestone PR is merged with a merge commit, never squash or rebase.
-- Read GitHub issues only when Thomas requests inbox triage. Preview, hold uncertain items, and get approval for exact backlog lines before saving. After integration into remote next, preview eligible numbers and confirm before closing that exact list on a separate request.
+- Read GitHub issues only when Thomas requests inbox triage. Preview, hold uncertain items, and get approval for exact backlog lines before saving. After integration into the remote integration branch, preview eligible numbers and confirm before closing that exact list on a separate request.
 - Notes from trying the build live in docs/feedback.md; read it before proposing work.
 - docs/milestone.md names the current milestone, its "Done means", and its plans. Read it before proposing work; say whether a new idea belongs to it, to docs/later.md, or to the next milestone.
 

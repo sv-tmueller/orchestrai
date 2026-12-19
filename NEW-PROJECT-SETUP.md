@@ -14,13 +14,30 @@ plugin leaves repository instructions alone.
    current rules prohibit the advisor, follow AGENTS.md manually. Ask the
    owner to approve any correction to those rules and start a fresh session
    after a change. Preserve unrelated instructions and project restrictions.
-3. Create and publish the integration branch `next` from the default branch
-   if it does not exist. Set `Flow: local` and `Integration branch: next`.
+3. For a new setup, verify the remote has neither integration head, then
+   create and publish the integration branch `dev` from the default branch
+   with these literal bullets under `## Local flow`.
+
+   ```markdown
+   - Flow: local
+   - Integration branch: dev
+   ```
+
+   Never create both heads. If the repo already uses `next` or `dev`,
+   keep that verified branch and its matching declaration. Hold ambiguous
+   setups. Use the [owner rollout](docs/operations/integration-branch-rollout.md)
+   for any existing repository moving to `dev`.
+
    Write the goal, Done means and planned work in docs/milestone.md. Use
    docs/feedback.md for trial notes and docs/later.md for deferred ideas.
-4. Work on plan branches. Approve the design and plan separately, try the
-   reviewed build and merge kept plans into next. Release the milestone
-   through one checked PR to main with a merge commit.
+4. Start from clean main when current instructions allow the advisor.
+   If older rules conflict with the verified branch, ask the owner to open
+   that branch in a fresh session. Leave occupied worktrees untouched. If
+   a restricted clone cannot track the integration branch, ask the owner
+   to open a checkout that can. Handle a stale local `next` manually.
+5. Work on plan branches. Approve the design and plan separately, try the
+   reviewed build and merge kept plans into the integration branch.
+   Release the milestone through one checked PR to main with a merge commit.
 
 ## Check and preview local protection
 
@@ -57,5 +74,6 @@ Use `/orchestrai:tm-inbox` in Claude Code or pick `orchestrai:tm-inbox`
 in Codex. Review the preview and hold ambiguous entries. Approve the exact
 backlog lines before saving on a plan branch. Keep the private receipt.
 After the owner integrates the branch, use the receipt on a separate request
-to verify those lines on remote next. Show the eligible numbers and obtain a
-separate yes for that exact list before closing any issues.
+to verify those lines at the current tip of the remote configured integration branch.
+Show the verified branch and SHA and the eligible numbers. Obtain a separate yes
+for that exact list before closing any issues.

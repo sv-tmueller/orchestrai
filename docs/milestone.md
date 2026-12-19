@@ -18,5 +18,5 @@ Ship support for both branch names before moving repositories to dev one at a ti
 
 ## Plans
 
-1. [Integration branch and advisor (running)](superpowers/plans/2026-12-19-integration-branch.md).
-2. Inbox and rollout guidance (planned).
+1. [Integration branch and advisor (kept)](superpowers/plans/2026-12-19-integration-branch.md).
+2. [Inbox and rollout guidance (running)](superpowers/plans/2026-12-19-inbox-rollout.md).
