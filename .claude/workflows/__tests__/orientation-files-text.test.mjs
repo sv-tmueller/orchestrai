@@ -47,9 +47,25 @@ test('the shortcut needs approval of the exact edit before implementation', () =
   assert.match(agents, /wait for approval/i)
 })
 
-test('inbox closure and legacy routing require explicit requests', () => {
+test('local advisor owns entry and inbox stays explicit', () => {
+  const opening = agents.split('## Local flow')[0].replace(/\s+/g, ' ')
+  assert.match(opening, /Claude Code[^.]*tm-advisor/)
+  assert.match(opening, /Codex[^.]*tm-advisor/)
+  assert.doesNotMatch(opening, /issue workflow|issue pipeline|process-core|team-guide/i)
+  assert.match(agents, /only when Thomas requests inbox triage/)
   assert.match(agents, /confirm before closing/i)
-  assert.match(agents, /explicitly requests the issue workflow/i)
+})
+
+test('retirement milestone names the ordered stages', () => {
+  const milestone = readFileSync(join(root, 'docs', 'milestone.md'), 'utf8')
+  assert.match(milestone.split('## Done means')[0], /Try[^.]*Claude Code and Codex/i)
+  assert.match(milestone, /^## Done means$/m)
+  const plans = milestone.split('## Plans')[1]
+  assert.ok(plans)
+  assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:running|planned)\))/gm)].map(m => m[1]), [
+    'Advisor (running)', 'Guard (planned)', 'Guard readers (planned)',
+    'Dispatch removal (planned)', 'Docs and release checks (planned)',
+  ])
 })
 
 test('AGENTS.md Guardrails states the payment rule for a file with a line-cap test', () => {

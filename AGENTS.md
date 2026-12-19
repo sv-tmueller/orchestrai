@@ -1,9 +1,9 @@
 # AGENTS.md
 
 OrchestrAI is Thomas’s personal orchestration plugin for his own repos.
-Claude Code and Codex both use these instructions. Only when Thomas
-explicitly requests the issue workflow, load `.claude/process-core.md`
-and `.claude/team-guide.md` and use their issue pipeline.
+In Claude Code invoke `/orchestrai:tm-advisor`. In Codex select
+`orchestrai:tm-advisor`. Start with a blank request or an idea.
+Thomas can also use the local flow below directly on either host.
 
 ## Local flow
 
