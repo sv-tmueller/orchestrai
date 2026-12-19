@@ -273,3 +273,30 @@ Only after Thomas keeps the plan and authorizes integration may it reach
 next. Recheck the release candidate and required CI before an owner-approved
 next-to-main milestone PR merge commit. Consumer edits and installed plugin
 updates require their own authorization.
+
+## Outcome
+
+The two retired guides are gone. AGENTS.md carries the project rules.
+Active docs and both manifests describe the local workflow. The audit
+skill matches its original bytes outside the orchestrai header.
+
+Review of fb6d9c6..f54389f caught the missing project naming rule.
+Commit b9888b4 restored the tm- prefix in AGENTS.md after a failing text
+assertion. It passed after the edit. The suite passed 2,919 tests.
+No deferred minors. Both the plugin tree and marketplace still match
+the tested candidate.
+
+Four isolated installs passed discovery and the saved usage check.
+The upgrade trials moved only disposable marketplace refs because main
+and the candidate had diverged. The Codex release check used a Git source
+because directory sources reject marketplace upgrades. Check the actual
+integrated candidate again before release.
+
+Live advisor decisions remain unverified. The isolated profiles had no
+login. A separate Codex attempt used a loopback-only endpoint and could
+not reach a model. The nine unchanged checkout snapshots show startup
+behavior only. Authenticated trials are still needed.
+
+Eight proposed consumer patches passed in disposable copies. The private
+handoff is separate. No consumer or installed user plugin changed.
+Thomas's trial and keep decision, integration and release remain pending.
