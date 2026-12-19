@@ -17,11 +17,12 @@ import { isAbsolute, join } from 'node:path'
 import { localProfiles, nodeStateLocal } from './repo-state.mjs'
 export { defaultStateDir } from './repo-state.mjs'
 
-import { evaluate, gatherFacts, guarded, parseError } from '../skills/tm-repo-guard/repo-guard.mjs'
+import { gatherFacts, guarded, localReadiness, parseError } from '../skills/tm-repo-guard/repo-guard.mjs'
 
 export const REPO_CLASSES = ['personal-set-up', 'personal-not-set-up', 'organization', 'no-github-repo']
 
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
+const READER_VERSION = 1
 // The same rule as validPart in the repo guard script.
 const NAME_PART = /^[A-Za-z0-9_.-]+$/
 const validPart = (p) => NAME_PART.test(p) && !p.startsWith('-') && !p.startsWith('.')
@@ -148,6 +149,7 @@ function sessionMemory(local, stateDir, sessionId) {
     get(key) {
       const entry = load()[key]
       if (!isObject(entry) || !REPO_CLASSES.includes(entry.repoClass)) return null
+      if (entry.repoClass === 'personal-set-up' && entry.readerVersion !== READER_VERSION) return null
       return result(entry.repoClass, 'session', {
         owner: text(entry.owner),
         repo: text(entry.repo),
@@ -157,7 +159,7 @@ function sessionMemory(local, stateDir, sessionId) {
     },
     set(key, answer) {
       const data = load()
-      data[key] = answer
+      data[key] = { ...answer, readerVersion: READER_VERSION }
       try {
         local.write(path, JSON.stringify(data, null, 2) + '\n')
       } catch {
@@ -249,8 +251,9 @@ function askGitHub({ call, local, stateDir, key, remote, head }) {
   if (!own || info.archived === true) return result('personal-not-set-up', 'github', where)
 
   try {
-    const facts = gatherFacts(call, info, asked, { profiles: localProfiles({ local, stateDir }) })
-    const state = evaluate(facts).state
+    const facts = gatherFacts(call, info, asked, { local: true })
+    const marked = localProfiles({ local, stateDir }).has(facts.fullName.toLowerCase())
+    const { state } = localReadiness(facts, marked)
     return result(state === 'set up' ? 'personal-set-up' : 'personal-not-set-up', 'github', where)
   } catch (err) {
     return result('personal-not-set-up', 'fallback', {

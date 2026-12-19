@@ -437,6 +437,12 @@ export function evaluate(facts) {
   return { state: missing.length > 0 ? 'not set up' : 'set up', ...base }
 }
 
+export function localReadiness(facts, marked) {
+  const result = evaluate(facts)
+  return !marked && result.state === 'set up'
+    ? { ...result, state: 'not set up' } : result
+}
+
 const CARRY_OFF = Object.fromEntries([...CARRIED, 'dismiss_stale_reviews'].map((k) => [k, false]))
 export function buildWrites(target, facts) {
   const plan = planChanges({ ...facts, profile: 'local' })
@@ -596,9 +602,7 @@ export function collect(run, state) {
     try {
       const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name, { local: true })
       const marked = profiles.has(facts.fullName.toLowerCase())
-      const result = evaluate(facts)
-      if (!marked && result.state === 'set up') result.state = 'not set up'
-      return { repo: r.full_name, facts, marked, result }
+      return { repo: r.full_name, facts, marked, result: localReadiness(facts, marked) }
     } catch (err) {
       return { repo: r.full_name, marked: profiles.has(r.full_name.toLowerCase()), error: err.message }
     }

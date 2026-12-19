@@ -89,22 +89,30 @@ const SIX = (name) => [
 
 // Each fixture is one repo whose class is known. Check prints the same repo
 // from the same answers in the equivalence test.
+const localSettings = personal('widget-api', { info: { allow_auto_merge: false, allow_squash_merge: false } })
+localSettings['api --paginate --slurp repos/octo/widget-api/labels?per_page=100'] =
+  json([[{ name: 'in-progress' }, { name: 'needs-human' }]])
 const FIXTURES = {
-  'set up': { expected: 'personal-set-up', answers: personal('widget-api') },
-  'auto merge off': {
-    expected: 'personal-not-set-up',
-    answers: personal('widget-api', { info: { allow_auto_merge: false } }),
-  },
+  'set up': { check: 'set up', answers: localSettings },
+  'legacy merge options enabled': { check: 'set up', answers: personal('widget-api') },
   'no protection': {
-    expected: 'personal-not-set-up',
+    check: 'not set up',
     answers: personal('widget-api', { protection: fail(404, 'Branch not protected') }),
   },
+  'old verdict required': {
+    check: 'not set up',
+    answers: personal('widget-api', { protection: json({
+      ...JSON.parse(TIDY_PROTECTION.stdout),
+      required_status_checks: { strict: false, contexts: ['Unit tests', 'orchestrai/review'] },
+    }) }),
+  },
   blocked: {
-    expected: 'personal-not-set-up',
+    check: 'blocked',
     answers: personal('widget-api', { info: { private: true }, protection: fail(403, UPGRADE) }),
   },
+  malformed: { check: 'could not read', answers: personal('widget-api', { protection: json({}) }) },
   'could not read': {
-    expected: 'personal-not-set-up',
+    check: 'could not read',
     answers: personal('widget-api', { protection: fail(500, 'Server Error') }),
   },
 }
@@ -140,6 +148,8 @@ function ghFake(table) {
 
 const WORK = '/work/widget-api'
 const STATE = '/state/orchestrai'
+const MARK_FILE = `${STATE}/local-repos.json`
+const markedFiles = (repo = 'octo/widget-api') => new Map([[MARK_FILE, JSON.stringify({ repos: [repo] })]])
 const GH_URL = 'https://github.com/octo/widget-api.git'
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
 
@@ -208,7 +218,7 @@ function lookup({
   table = {},
   folder = WORK,
   folders = DEFAULT_FOLDERS,
-  files = new Map(),
+  files = markedFiles(),
   sessionId = 'sess-1',
   noSession = false,
   stateDir = STATE,
@@ -565,7 +575,7 @@ describe('lookupRepoClass: the folder', () => {
     const { got, gh, files } = lookup({ folder: '/work/plain', folders: { '/work/plain': { notRepo: true } } })
     assert.deepEqual(got, { repoClass: 'no-github-repo', owner: null, repo: null, defaultBranch: null, source: 'local' })
     assert.equal(gh.calls.length, 0)
-    assert.equal(files.size, 0)
+    assert.deepEqual([...files.keys()], [MARK_FILE])
   })
 
   test('a repo with no remote is no-github-repo', () => {
@@ -747,7 +757,7 @@ describe('lookupRepoClass: the folder', () => {
         assert.equal(got.defaultBranch, 'trunk')
         assert.match(got.detail, /push/)
         assert.equal(gh.calls.length, 0)
-        assert.equal(files.size, 0)
+        assert.deepEqual([...files.keys()], [MARK_FILE])
       })
 
       test('two push URLs where one is GitHub, in either order', () => {
@@ -892,12 +902,6 @@ describe('lookupRepoClass: GitHub', () => {
     assert.deepEqual(gh.keys(), SIX('widget-api'))
   })
 
-  test('a personal repo with auto merge off is personal-not-set-up', () => {
-    const { got } = lookup({ table: { ...FIXTURES['auto merge off'].answers, ...ME } })
-    assert.equal(got.repoClass, 'personal-not-set-up')
-    assert.equal(got.source, 'github')
-  })
-
   test('a personal repo with no protection is personal-not-set-up', () => {
     const { got } = lookup({ table: { ...FIXTURES['no protection'].answers, ...ME } })
     assert.equal(got.repoClass, 'personal-not-set-up')
@@ -920,7 +924,7 @@ describe('lookupRepoClass: GitHub', () => {
 
   test('an organization repo is organization, after exactly one read', () => {
     const folders = { '/work/shared': { remotes: { origin: 'git@github.com:some-org/shared.git' } } }
-    const { got, gh } = lookup({ folder: '/work/shared', folders, table: orgRead('some-org/shared') })
+    const { got, gh } = lookup({ folder: '/work/shared', folders, table: orgRead('some-org/shared'), files: markedFiles('some-org/shared') })
     assert.deepEqual(got, {
       repoClass: 'organization',
       owner: 'some-org',
@@ -1065,7 +1069,7 @@ describe('lookupRepoClass: GitHub', () => {
 
   test('owner and repo come from the full_name GitHub returns, after a rename', () => {
     const table = { ...personal('new-name'), ...ME, 'api repos/octo/widget-api': personal('new-name')['api repos/octo/new-name'] }
-    const { got } = lookup({ table })
+    const { got } = lookup({ table, files: markedFiles('OCTO/NEW-NAME') })
     assert.equal(got.repoClass, 'personal-set-up')
     assert.equal(got.repo, 'new-name')
     assert.equal(got.owner, 'octo')
@@ -1077,46 +1081,31 @@ describe('lookupRepoClass: GitHub', () => {
 // ---------------------------------------------------------------------------
 
 describe('lookupRepoClass: same result as Check', () => {
-  for (const [label, { expected, answers }] of Object.entries(FIXTURES)) {
-    test(`${label}: the class is personal-set-up exactly when Check prints "set up"`, () => {
-      const checkTable = {
-        ...GH_VERSION,
-        ...ME,
-        ...answers,
-        [LISTING]: json([[{ full_name: 'octo/widget-api', owner: { login: 'octo' }, archived: false }]]),
-      }
-      const checkRun = ghFake(checkTable)
-      const state = { stateDir: '/state', local: { read: () => '{"repos":["octo/widget-api"]}' } }
-      const printed = render(collect(checkRun.run, state))
-      checkRun.verify()
-      const printedSetUp = /^octo\/widget-api: set up$/m.test(printed)
-
-      const { got } = lookup({ table: { ...answers, ...ME } })
-      assert.equal(got.repoClass, expected)
-      if (label === 'auto merge off') {
-        assert.equal(printedSetUp, true, printed)
-      } else {
-        assert.equal(got.repoClass === 'personal-set-up', printedSetUp, printed)
-      }
-      if (label === 'set up') {
-        assert.match(render(collect(checkRun.run)), /octo\/widget-api: not set up\n  machine mark: missing/)
-      }
-    })
+  for (const [label, { check, answers }] of Object.entries(FIXTURES)) {
+    for (const marked of [true, false]) {
+      test(`${label}, mark ${marked ? 'present' : 'missing'}`, () => {
+        const table = { ...answers, ...ME }
+        const checkRun = ghFake({
+          ...table,
+          ...GH_VERSION,
+          [LISTING]: json([[{ full_name: 'octo/widget-api', owner: { login: 'octo' }, archived: false }]]),
+        })
+        const files = marked ? markedFiles() : new Map()
+        const { got, gh, local } = lookup({ table, files, noSession: true })
+        const collected = collect(checkRun.run, { stateDir: STATE, local })
+        const [entry] = collected.entries
+        const expected = !marked && check === 'set up' ? 'not set up' : check
+        const expectedClass = expected === 'set up' ? 'personal-set-up' : 'personal-not-set-up'
+        assert.equal(entry.result?.state ?? 'could not read', expected)
+        assert.equal(entry.marked, marked)
+        assert.equal(got.repoClass, expectedClass)
+        assert.match(render(collected), new RegExp(`machine mark: ${marked ? 'present' : 'missing'}`))
+        checkRun.verify()
+        const perRepo = checkRun.keys().filter(key => !['--version', 'api user', LISTING].includes(key))
+        assert.deepEqual(gh.keys().filter(key => key !== 'api user'), perRepo)
+      })
+    }
   }
-
-  test('the fixtures cover both outcomes, so the comparison cannot pass trivially', () => {
-    const classes = new Set(Object.values(FIXTURES).map((f) => f.expected))
-    assert.deepEqual([...classes].sort(), ['personal-not-set-up', 'personal-set-up'])
-  })
-
-  test('the lookup makes the same reads Check makes for that repo', () => {
-    const answers = FIXTURES['set up'].answers
-    const checkRun = ghFake({ ...GH_VERSION, ...ME, ...answers, [LISTING]: json([[{ full_name: 'octo/widget-api', owner: { login: 'octo' }, archived: false }]]) })
-    collect(checkRun.run)
-    const perRepo = checkRun.keys().filter((k) => k !== '--version' && k !== 'api user' && k !== LISTING)
-    const { gh } = lookup({ table: { ...answers, ...ME } })
-    assert.deepEqual(gh.keys().filter((k) => k !== 'api user').sort(), perRepo.sort())
-  })
 })
 
 // ---------------------------------------------------------------------------
@@ -1127,7 +1116,7 @@ describe('lookupRepoClass: session memory', () => {
   const live = { ...FIXTURES['set up'].answers, ...ME }
 
   test('a second lookup in the same session makes no call to GitHub', () => {
-    const files = new Map()
+    const files = markedFiles()
     const first = lookup({ table: live, files })
     assert.equal(first.gh.calls.length, 6)
     const second = lookup({ table: {}, files })
@@ -1144,7 +1133,7 @@ describe('lookupRepoClass: session memory', () => {
   })
 
   test('a worktree folder of the same repo makes no call to GitHub', () => {
-    const files = new Map()
+    const files = markedFiles()
     lookup({ table: live, files })
     const second = lookup({ folder: '/work/widget-api-wt', table: {}, files })
     assert.equal(second.gh.calls.length, 0)
@@ -1153,7 +1142,7 @@ describe('lookupRepoClass: session memory', () => {
   })
 
   test('the key does not depend on the case of the remote', () => {
-    const files = new Map()
+    const files = markedFiles()
     lookup({ table: live, files })
     const folders = { [WORK]: { remotes: { origin: 'https://github.com/OCTO/Widget-API.git' } } }
     const second = lookup({ table: {}, files, folders })
@@ -1161,7 +1150,7 @@ describe('lookupRepoClass: session memory', () => {
   })
 
   test('another session looks up again', () => {
-    const files = new Map()
+    const files = markedFiles()
     lookup({ table: live, files, sessionId: 'sess-1' })
     const second = lookup({ table: live, files, sessionId: 'sess-2' })
     assert.equal(second.gh.calls.length, 6)
@@ -1169,8 +1158,29 @@ describe('lookupRepoClass: session memory', () => {
     assert.ok(files.has(SESSION_FILE('sess-2')))
   })
 
+  test('an old cached positive must be rechecked before it can grant setup', () => {
+    const files = new Map([[SESSION_FILE(), JSON.stringify({
+      'octo/widget-api': { repoClass: 'personal-set-up', owner: 'octo', repo: 'widget-api', defaultBranch: 'main' },
+    })]])
+    const { gh, got } = lookup({ table: live, files })
+    assert.deepEqual(gh.keys(), SIX('widget-api'))
+    assert.equal(got.repoClass, 'personal-not-set-up')
+  })
+
+  test('a fresh session sees a changed mark while the existing session reuses its result', () => {
+    const files = markedFiles()
+    assert.equal(lookup({ table: live, files }).got.repoClass, 'personal-set-up')
+    files.delete(MARK_FILE)
+    const same = lookup({ files })
+    assert.equal(same.got.repoClass, 'personal-set-up')
+    assert.equal(same.gh.calls.length, 0)
+    const fresh = lookup({ table: live, files, sessionId: 'fresh' })
+    assert.equal(fresh.got.repoClass, 'personal-not-set-up')
+    assert.deepEqual(fresh.gh.keys(), SIX('widget-api'))
+  })
+
   test('another repo in the same session is looked up, and both stay remembered', () => {
-    const files = new Map()
+    const files = markedFiles()
     lookup({ table: live, files })
     const folders = { '/work/other': { remotes: { origin: 'https://github.com/octo/other.git' } } }
     const other = lookup({ folder: '/work/other', folders, table: { ...personal('other'), ...ME }, files })
@@ -1179,7 +1189,7 @@ describe('lookupRepoClass: session memory', () => {
   })
 
   test('a fallback answer is remembered for the session, offline or not', () => {
-    const files = new Map()
+    const files = markedFiles()
     const table = { 'api repos/octo/widget-api': () => { throw new Error('network down') } }
     const first = lookup({ table, files })
     assert.equal(first.got.source, 'fallback')
@@ -1193,7 +1203,7 @@ describe('lookupRepoClass: session memory', () => {
   test('an invalid or missing session id means no memory is read or written', () => {
     const ids = [null, '', '../escape', 'a b', 'a/b', 'x'.repeat(129), 42, { toString: () => 's' }, 'NO SESSION']
     for (const sessionId of ids) {
-      const files = new Map()
+      const files = markedFiles()
       const opts = sessionId === 'NO SESSION' ? { noSession: true } : { sessionId }
       const first = lookup({ table: live, files, ...opts })
       const second = lookup({ table: live, files, ...opts })
@@ -1204,14 +1214,15 @@ describe('lookupRepoClass: session memory', () => {
   })
 
   test('an id of 128 allowed characters is used', () => {
-    const files = new Map()
+    const files = markedFiles()
     const sessionId = `${'A'.repeat(61)}-${'z_9'.repeat(22)}`
     lookup({ table: live, files, sessionId })
     assert.ok(files.has(SESSION_FILE(sessionId)))
   })
 
   test('a corrupt memory file is a miss and is overwritten', () => {
-    const files = new Map([[SESSION_FILE(), '{not json']])
+    const files = markedFiles()
+    files.set(SESSION_FILE(), '{not json')
     const { gh } = lookup({ table: live, files })
     assert.equal(gh.calls.length, 6)
     assert.equal(JSON.parse(files.get(SESSION_FILE()))['octo/widget-api'].repoClass, 'personal-set-up')
@@ -1229,17 +1240,17 @@ describe('lookupRepoClass: session memory', () => {
   test('a memory file that cannot be read is a miss', () => {
     const { gh, got } = lookup({ table: live, readThrows: true })
     assert.equal(gh.calls.length, 6)
-    assert.equal(got.repoClass, 'personal-set-up')
+    assert.equal(got.repoClass, 'personal-not-set-up')
   })
 
   test('a failing write keeps the answer', () => {
     const { got, files } = lookup({ table: live, failWrite: true })
     assert.equal(got.repoClass, 'personal-set-up')
-    assert.equal(files.size, 0)
+    assert.deepEqual([...files.keys()], [MARK_FILE])
   })
 
   test('an organization answer is remembered for the session', () => {
-    const files = new Map()
+    const files = markedFiles()
     const folders = { '/work/shared': { remotes: { origin: 'https://github.com/some-org/shared' } } }
     lookup({ folder: '/work/shared', folders, table: orgRead('some-org/shared'), files })
     const second = lookup({ folder: '/work/shared', folders, table: {}, files })
@@ -1249,7 +1260,7 @@ describe('lookupRepoClass: session memory', () => {
 
   test('a lookup that needs no gh call writes no session memory', () => {
     const { files } = lookup({ folder: '/work/plain', folders: { '/work/plain': { notRepo: true } } })
-    assert.equal(files.size, 0)
+    assert.deepEqual([...files.keys()], [MARK_FILE])
   })
 })
 
@@ -1276,7 +1287,7 @@ describe('lookupRepoClass: GitHub cannot be reached', () => {
   })
 
   test('a personal repo seen before counts as not set up too', () => {
-    const files = new Map()
+    const files = markedFiles()
     assert.equal(lookup({ table: live, files, sessionId: 's1' }).got.repoClass, 'personal-set-up')
     const { got } = lookup({ table: offline(fail(500, 'Server Error')), files, sessionId: 's2' })
     assert.equal(got.repoClass, 'personal-not-set-up')
@@ -1338,7 +1349,8 @@ describe('lookupRepoClass: GitHub cannot be reached', () => {
   })
 
   test('a later live user answer removes the organization entry', () => {
-    const files = new Map([[ORG_FILE, JSON.stringify({ repos: ['octo/widget-api', 'some-org/shared'] })]])
+    const files = markedFiles()
+    files.set(ORG_FILE, JSON.stringify({ repos: ['octo/widget-api', 'some-org/shared'] }))
     const { got } = lookup({ table: live, files })
     assert.equal(got.repoClass, 'personal-set-up')
     assert.deepEqual(orgList(files), ['some-org/shared'])
