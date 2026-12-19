@@ -65,7 +65,6 @@ session and decompose it if it does not.
   `cancel-in-progress: true` is mandatory on every workflow.
 - Making a repo public to escape the free-minutes limit is forbidden. Fix the
   workflow instead.
-- See `.claude/skills/tm-repo-guard/templates/ci.yml` for the worked example.
 
 ### Writing style (commits, PRs, docs, comments)
 

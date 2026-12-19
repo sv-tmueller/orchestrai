@@ -503,7 +503,7 @@ describe('docs follow the light flow (#633)', () => {
     assert.ok(core.includes('`size:L` - 4 to 6 hours. Split into smaller issues, or checkpoint the plan in steps (below).'))
     assert.ok(!core.includes('How to pick up a task'))
     // The CI section's worked-example path and `cancel-in-progress` were there before the light flow.
-    const named = core.replace('.claude/skills/tm-repo-guard/templates/ci.yml', '').replace('cancel-in-progress', '')
+    const named = core.replace('cancel-in-progress', '')
     for (const word of [/\barchitect\b/i, /\bdeveloper\b/i, /\bkickoff\b/i, /\btm-/, /in-progress/]) {
       assert.ok(!word.test(named), `process-core matches ${word}`)
     }

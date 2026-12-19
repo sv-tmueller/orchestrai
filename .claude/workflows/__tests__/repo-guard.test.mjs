@@ -23,28 +23,19 @@ import {
   selectRepos,
   prCheckNames,
   newestChecks,
-  ciCheckState,
   classifyProtection,
   countTestFiles,
   hasPipelineLabels,
-  detectStack,
-  buildCiYaml,
-  ciRunner,
-  workflowTriggers,
-  factsAfterApply,
   planChanges,
   evaluate,
   collect,
   render,
   buildWrites,
   confirmToken,
-  planText,
-  opText,
   isAllowedWrite,
   writeGuarded,
   writeArgs,
   runApply,
-  SYSTEM_CLOCK,
   findConfigDirs,
   collectConfigDirs,
   renderConfigDirs,
@@ -379,65 +370,6 @@ describe('newestChecks', () => {
 // ---------------------------------------------------------------------------
 // ciCheckState
 // ---------------------------------------------------------------------------
-describe('ciCheckState', () => {
-  const done = (name, conclusion = 'SUCCESS') => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion })
-  const running = (name) => ({ __typename: 'CheckRun', name, status: 'IN_PROGRESS', conclusion: '' })
-  const ctx = (context, state = 'SUCCESS') => ({ __typename: 'StatusContext', context, state })
-
-  test('green: tests passed and nothing else is red or pending', () => {
-    assert.equal(ciCheckState([done('tests')]), 'green')
-    assert.equal(ciCheckState([done('tests'), done('lint'), ctx('ci/legacy')]), 'green')
-  })
-
-  test('NEUTRAL and SKIPPED are passes, but a SKIPPED tests did not run', () => {
-    assert.equal(ciCheckState([done('tests'), done('lint', 'NEUTRAL'), done('e2e', 'SKIPPED')]), 'green')
-    assert.equal(ciCheckState([done('tests', 'SKIPPED')]), 'missing')
-  })
-
-  test('missing: an empty, null or undefined rollup, or no tests among the names', () => {
-    assert.equal(ciCheckState([]), 'missing')
-    assert.equal(ciCheckState(null), 'missing')
-    assert.equal(ciCheckState(undefined), 'missing')
-    assert.equal(ciCheckState([done('lint')]), 'missing')
-  })
-
-  test('a status context named tests counts as tests having run', () => {
-    assert.equal(ciCheckState([ctx('tests')]), 'green')
-  })
-
-  test('pending: a check run or a status that is not finished', () => {
-    assert.equal(ciCheckState([running('tests')]), 'pending')
-    assert.equal(ciCheckState([done('tests'), running('lint')]), 'pending')
-    assert.equal(ciCheckState([done('tests'), ctx('ci/legacy', 'PENDING')]), 'pending')
-  })
-
-  test('red: any finished item that is not a pass', () => {
-    for (const conclusion of ['FAILURE', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STALE', 'STARTUP_FAILURE', null]) {
-      assert.equal(ciCheckState([done('tests', conclusion)]), 'red', String(conclusion))
-    }
-    assert.equal(ciCheckState([done('tests'), ctx('ci/legacy', 'FAILURE')]), 'red')
-    assert.equal(ciCheckState([done('tests'), ctx('ci/legacy', 'ERROR')]), 'red')
-  })
-
-  test('red beats pending, and pending beats missing', () => {
-    assert.equal(ciCheckState([done('lint', 'FAILURE'), running('tests')]), 'red')
-    assert.equal(ciCheckState([done('tests', 'FAILURE'), running('lint')]), 'red')
-    assert.equal(ciCheckState([running('lint')]), 'pending')
-  })
-
-  test('orchestrai/* items are ignored, whatever their state', () => {
-    assert.equal(ciCheckState([done('tests'), ctx('orchestrai/review', 'FAILURE'), ctx('orchestrai/test', 'PENDING')]), 'green')
-    assert.equal(ciCheckState([ctx('orchestrai/review')]), 'missing')
-  })
-
-  test('returns a plain string', () => {
-    assert.equal(typeof ciCheckState([done('tests')]), 'string')
-  })
-})
-
-// ---------------------------------------------------------------------------
-// classifyProtection
-// ---------------------------------------------------------------------------
 describe('classifyProtection', () => {
   const CARRY_OFF = {
     required_linear_history: false,
@@ -624,503 +556,6 @@ describe('hasPipelineLabels', () => {
 
 // ---------------------------------------------------------------------------
 // workflowTriggers (issue #579)
-// ---------------------------------------------------------------------------
-describe('workflowTriggers', () => {
-  const lines = (...l) => `${l.join('\n')}\n`
-  const triggers = (text) => workflowTriggers(text)
-
-  describe('the accepted forms', () => {
-    test('a bare string: on: push', () => {
-      assert.deepEqual(triggers(lines('name: x', 'on: push', 'jobs: {}')), ['push'])
-    })
-    test('a string that is not a blocking event: pull_request_target', () => {
-      assert.deepEqual(triggers(lines('on: pull_request_target')), ['pull_request_target'])
-    })
-    test('a quoted string, single or double', () => {
-      assert.deepEqual(triggers(lines('on: "push"')), ['push'])
-      assert.deepEqual(triggers(lines("on: 'workflow_dispatch'")), ['workflow_dispatch'])
-    })
-    test('a one-line list, sorted and de-duplicated', () => {
-      assert.deepEqual(triggers(lines('on: [push, pull_request, push]')), ['pull_request', 'push'])
-      assert.deepEqual(triggers(lines('on: ["issues", \'schedule\']')), ['issues', 'schedule'])
-    })
-    test('a block list at indent 2', () => {
-      assert.deepEqual(triggers(lines('on:', '  - push', '  - workflow_dispatch', 'jobs: {}')), ['push', 'workflow_dispatch'])
-    })
-    test('a block list at indent 0', () => {
-      assert.deepEqual(triggers(lines('on:', '- push', '- issues', 'jobs: {}')), ['issues', 'push'])
-    })
-    test('a block map: the keys are the events and their children are ignored (the cropcast shape)', () => {
-      const text = lines(
-        'name: lockdown',
-        'on:',
-        '  issues:',
-        '    types: [opened]',
-        '  pull_request_target:',
-        '    types:',
-        '      - opened',
-        '      - synchronize',
-        'jobs: {}'
-      )
-      assert.deepEqual(triggers(text), ['issues', 'pull_request_target'])
-    })
-    test('a block map whose child names an event is not read as an event', () => {
-      assert.deepEqual(triggers(lines('on:', '  workflow_run:', '    workflows: [push]', '    types: [completed]')), ['workflow_run'])
-    })
-    test('a block map with a list at the key indent: the list belongs to the key before it', () => {
-      assert.deepEqual(triggers(lines('on:', '  schedule:', '  - cron: "0 0 * * *"', '  push:', '    branches: [main]')), ['push', 'schedule'])
-    })
-    test('a key with a value on the same line still names its event', () => {
-      assert.deepEqual(triggers(lines('on:', '  push: {}', '  workflow_dispatch:')), ['push', 'workflow_dispatch'])
-    })
-    test('a quoted on key, single or double', () => {
-      assert.deepEqual(triggers(lines('"on": push')), ['push'])
-      assert.deepEqual(triggers(lines("'on':", '  issues:')), ['issues'])
-    })
-    test('quoted event keys in a block map', () => {
-      assert.deepEqual(triggers(lines('on:', '  "push":', "  'issues':")), ['issues', 'push'])
-    })
-    test('trailing comments, blank lines and comment lines are skipped', () => {
-      const text = lines('# a workflow', '', 'on: # when', '  # events', '', '  push: # main only', '    branches: [main]', '  issues:  ')
-      assert.deepEqual(triggers(text), ['issues', 'push'])
-      assert.deepEqual(triggers(lines('on: [push] # comment')), ['push'])
-      assert.deepEqual(triggers(lines('on: push # comment')), ['push'])
-    })
-    test('CRLF line endings and a byte order mark', () => {
-      assert.deepEqual(triggers('﻿name: x\r\non:\r\n  issues:\r\n  push:\r\njobs: {}\r\n'), ['issues', 'push'])
-    })
-    test('a lone CR is a line break, so it cannot hide an event in a mixed-ending file', () => {
-      assert.deepEqual(triggers('on:\n  issues:\r  push:\n'), ['issues', 'push'])
-      assert.deepEqual(triggers('on:\r  issues:\r  push:\r'), ['issues', 'push'])
-    })
-    test('a file with no final newline', () => {
-      assert.deepEqual(triggers('on:\n  push:'), ['push'])
-    })
-    test('the on block ends at the next top-level key', () => {
-      assert.deepEqual(triggers(lines('on:', '  issues:', 'permissions:', '  pull_request: read')), ['issues'])
-    })
-  })
-
-  describe('every other form is null, so the guard refuses', () => {
-    const rejects = (name, text) => test(name, () => assert.equal(triggers(text), null))
-
-    rejects('no on key', lines('name: x', 'jobs: {}'))
-    rejects('an empty file', '')
-    rejects('two on keys', lines('on: push', 'name: x', '"on": issues'))
-    rejects('an on key that is not at column 0', lines('jobs:', '  on: push'))
-    rejects('a one-line map', lines('on: {push: {}}'))
-    rejects('an empty one-line map', lines('on: {}'))
-    rejects('a list that spans lines', lines('on: [push,', '  issues]'))
-    rejects('an empty one-line list', lines('on: []'))
-    rejects('a list with an empty item', lines('on: [push, ]'))
-    rejects('an anchor', lines('on: &trigger', '  push:'))
-    rejects('an alias', lines('on: *trigger'))
-    rejects('a tag', lines('on: !!str push'))
-    rejects('a block scalar', lines('on: |', '  push'))
-    rejects('a folded block scalar', lines('on: >', '  push'))
-    rejects('tab indentation', lines('on:', '\tpush:'))
-    rejects('a line between column 0 and the key indent', lines('on:', '    issues:', '  push:'))
-    rejects('a capitalised key', lines('on:', '  Push:'))
-    rejects('a merge key', lines('on:', '  <<: *base'))
-    rejects('an event key with a dash', lines('on:', '  pull-request:'))
-    rejects('a string that is not an event name', lines('on: push and more'))
-    rejects('an empty block', lines('on:', 'jobs: {}'))
-    rejects('an on key with nothing after it', 'on:')
-    rejects('an empty block with only comments', lines('on:', '  # nothing', 'jobs: {}'))
-    rejects('a block list item with an alias', lines('on:', '  - *push'))
-    rejects('a block list that mixes in a map line', lines('on:', '  - push', '  issues:'))
-    rejects('a block list whose items sit at different indents', lines('on:', '  - push', '    - issues'))
-    rejects('a block list item with two events', lines('on:', '  - push issues'))
-    rejects('a dash with no space', lines('on:', '  -push'))
-    rejects('a document start marker', lines('---', 'on: push'))
-    rejects('a second document', lines('on: push', '---', 'on: issues'))
-    rejects('a key with a space before the colon', lines('on :', '  push:'))
-    rejects('a NEL line break', 'on:\n  issues:\u0085  push:\n')
-    rejects('a line separator (U+2028)', 'on:\n  issues:\u2028  push:\n')
-    rejects('a paragraph separator (U+2029)', 'on:\n  issues:\u2029  push:\n')
-    rejects('a flow list continued at column 0', lines('on:', '  issues:', '    types: [a,', 'b]', '  push:'))
-    rejects('a quoted scalar continued at column 0', lines('on:', '  issues:', '    types: "a', 'b"', '  push:'))
-    rejects('a column 0 line that is not a key after the block', lines('on:', '  issues:', 'jobs', '  push:'))
-
-    // A flow collection or quoted scalar that continues at column 0 with a `key: value` line.
-    // PyYAML reads the continuation as part of the value, so the events after it are still there.
-    const hidden = (open, rest) => ['on:', '  issues:', `    types: ${open}`, ...rest, '  push:']
-    for (const [name, text] of [
-      ['a flow list whose continuation looks like a key', hidden('[a,', ['b: c]'])],
-      ['a flow list whose continuation is a quoted key', hidden('[a,', ['"b": c]'])],
-      ['a flow list with a comment line before the continuation', hidden('[a,', ['#x', 'b: c]'])],
-      ['a flow map whose continuation looks like a key', hidden('{a: 1,', ['b: c}'])],
-      ['a double quoted scalar whose continuation looks like a key', hidden('"a', ['b: c"'])],
-      ['a single quoted scalar whose continuation looks like a key', hidden("'a", ["b: c'"])],
-    ]) {
-      rejects(name, lines(...text))
-      rejects(`${name}, CRLF`, text.join('\r\n') + '\r\n')
-      rejects(`${name}, lone CR`, text.join('\r') + '\r')
-    }
-    rejects('a block list item that opens a quote', lines('on:', '  - "issues', 'b: c"', '  - push'))
-    rejects('a block map key that opens a quote', lines('on:', '  "issues', 'b: c": {}', '  push:'))
-    rejects('the first line of a flow list that is never closed', lines('on:', '  issues:', '    types: [a,', '  push:'))
-
-    // A second `on` key in a spelling the line reader does not count. PyYAML reads the later one.
-    rejects('a second on key with a space before the colon', 'on: issues\non : push\n')
-    rejects('a second on key with an escape in its name', 'on: issues\n"\\x6fn": push\n')
-    rejects('a second on key in another case', 'on: issues\nOn: push\n')
-    rejects('a second on key behind an anchor', 'on: issues\n&a on: push\n')
-    rejects('a second on key behind a tag', 'on: issues\n!!str on: push\n')
-    rejects('a second on key as an alias', 'on: issues\n*a : push\n')
-    rejects('a second on key as a complex key', 'on: issues\n? on\n: push\n')
-    rejects('a document that is one flow map', '{on : push, a: b,\non: issues\n}\n')
-
-    // The whole mapping is indented, so the column 0 lines after the first one are
-    // continuations of an open quote, not keys. PyYAML reads `on: push` at indent 2.
-    rejects('an indented root whose open quote hides a column 0 on key', '  name: "x\non:\n  issues: #"\n  on: push\n')
-    rejects('an indented root with a column 0 on key after its first line', lines('  name: x', 'on:', '  issues:'))
-  })
-})
-
-// ---------------------------------------------------------------------------
-// detectStack / buildCiYaml (issue #551)
-// ---------------------------------------------------------------------------
-describe('detectStack', () => {
-  const REAL = { scripts: { test: 'vitest run' } }
-  const NODE_SETUP = { uses: 'actions/setup-node@v7', with: { 'node-version-file': '.nvmrc' } }
-  const NODE_LTS = { uses: 'actions/setup-node@v7', with: { 'node-version': 'lts/*' } }
-
-  const rows = [
-    ['package-lock.json', ['package.json', 'package-lock.json', 'a.test.js'], 'npm ci', 'npm test'],
-    ['pnpm-lock.yaml', ['package.json', 'pnpm-lock.yaml', 'a.test.js'], 'pnpm install --frozen-lockfile', 'pnpm test'],
-    ['yarn.lock', ['package.json', 'yarn.lock', 'a.test.js'], 'yarn install --frozen-lockfile', 'yarn test'],
-    ['no lockfile', ['package.json', 'a.test.js'], 'npm install', 'npm test'],
-  ]
-  for (const [name, paths, install, test_] of rows) {
-    test(`a package.json with a real test script and ${name}: ${install}, then ${test_}`, () => {
-      const got = detectStack(paths, REAL)
-      assert.equal(got.ok, true)
-      assert.equal(got.install, install)
-      assert.equal(got.test, test_)
-    })
-  }
-
-  test('requirements.txt: pip install -r requirements.txt, then pytest', () => {
-    const got = detectStack(['requirements.txt', 'test_a.py'], null)
-    assert.deepEqual([got.ok, got.install, got.test], [true, 'pip install -r requirements.txt', 'pytest'])
-  })
-
-  test('pyproject.toml without requirements.txt: pip install -e ., then pytest', () => {
-    const got = detectStack(['pyproject.toml', 'test_a.py'], null)
-    assert.deepEqual([got.ok, got.install, got.test], [true, 'pip install -e .', 'pytest'])
-  })
-
-  test('both requirements.txt and pyproject.toml fit only the requirements row', () => {
-    const got = detectStack(['requirements.txt', 'pyproject.toml', 'test_a.py'], null)
-    assert.deepEqual([got.ok, got.install], [true, 'pip install -r requirements.txt'])
-  })
-
-  test('go.mod: no install, go test ./...', () => {
-    const got = detectStack(['go.mod', 'a_test.go'], null)
-    assert.deepEqual([got.ok, got.install, got.test], [true, null, 'go test ./...'])
-  })
-
-  test('the node runtime follows .nvmrc when it is at the root, else the current LTS', () => {
-    assert.deepEqual(detectStack(['package.json', 'a.test.js', '.nvmrc'], REAL).runtime, [NODE_SETUP])
-    assert.deepEqual(detectStack(['package.json', 'a.test.js'], REAL).runtime, [NODE_LTS])
-    assert.deepEqual(detectStack(['package.json', 'a.test.js', 'app/.nvmrc'], REAL).runtime, [NODE_LTS])
-  })
-
-  test('the python runtime follows .python-version, else 3.12 as a string', () => {
-    const withFile = detectStack(['requirements.txt', 'test_a.py', '.python-version'], null).runtime
-    assert.deepEqual(withFile, [{ uses: 'actions/setup-python@v7', with: { 'python-version-file': '.python-version' } }])
-    const without = detectStack(['requirements.txt', 'test_a.py'], null).runtime
-    assert.deepEqual(without, [{ uses: 'actions/setup-python@v7', with: { 'python-version': '3.12' } }])
-  })
-
-  test('the go runtime follows go.mod', () => {
-    const got = detectStack(['go.mod', 'a_test.go'], null).runtime
-    assert.deepEqual(got, [{ uses: 'actions/setup-go@v7', with: { 'go-version-file': 'go.mod' } }])
-  })
-
-  test('pnpm is not on ubuntu-latest, so its runtime installs pnpm first', () => {
-    const paths = ['package.json', 'pnpm-lock.yaml', 'a.test.js']
-    const pinned = detectStack(paths, { ...REAL, packageManager: 'pnpm@9.1.0' }).runtime
-    assert.deepEqual(pinned, [{ uses: 'pnpm/action-setup@v6', with: {} }, NODE_LTS])
-    const unpinned = detectStack(paths, REAL).runtime
-    assert.deepEqual(unpinned, [{ uses: 'pnpm/action-setup@v6', with: { version: 'latest' } }, NODE_LTS])
-  })
-
-  test('npm and yarn need no extra install step for the package manager', () => {
-    assert.deepEqual(detectStack(['package.json', 'yarn.lock', 'a.test.js'], REAL).runtime, [NODE_LTS])
-    assert.deepEqual(detectStack(['package.json', 'package-lock.json', 'a.test.js'], REAL).runtime, [NODE_LTS])
-  })
-
-  const fails = (name, paths, pkg, pattern) => {
-    test(`fails on ${name} and names what it found`, () => {
-      const got = detectStack(paths, pkg)
-      assert.equal(got.ok, false)
-      assert.match(got.found, pattern)
-    })
-  }
-  fails('no file that fits a row', ['src/a.test.js'], null, /no package\.json with a test script, requirements\.txt, pyproject\.toml, go\.mod or Package\.swift at the root/)
-  fails('npm\'s default test script', ['package.json', 'a.test.js'], { scripts: { test: 'echo "Error: no test specified" && exit 1' } }, /package\.json has no real test script/)
-  fails('a package.json with no scripts', ['package.json', 'a.test.js'], {}, /package\.json has no real test script/)
-  fails('a blank test script', ['package.json', 'a.test.js'], { scripts: { test: '  ' } }, /no real test script/)
-  fails('two stacks at the root', ['package.json', 'requirements.txt', 'a.test.js'], REAL, /more than one.*package\.json.*requirements\.txt/)
-  fails('node and go at the root', ['package.json', 'go.mod', 'a.test.js'], REAL, /more than one/)
-  fails('two lockfiles', ['package.json', 'package-lock.json', 'yarn.lock', 'a.test.js'], REAL, /more than one lockfile: package-lock\.json, yarn\.lock/)
-  fails(
-    'test files only under a subfolder with its own manifest',
-    ['package.json', 'package-lock.json', 'dashboard/package.json', 'dashboard/a.test.js'],
-    REAL,
-    /only under.*dashboard\//
-  )
-  fails(
-    'test files only under a nested folder below a subfolder manifest',
-    ['go.mod', 'svc/pyproject.toml', 'svc/tests/test_a.py'],
-    null,
-    /only under.*svc\//
-  )
-
-  describe('swift (issue #582)', () => {
-    const SWIFT = ['Package.swift', 'Sources/App/main.swift', 'Tests/AppTests/AppTests.swift']
-
-    test('a root Package.swift is a swift stack: no install, swift test, nothing to set up on the runner', () => {
-      const got = detectStack(SWIFT, null)
-      assert.equal(got.ok, true)
-      assert.equal(got.install, null)
-      assert.equal(got.test, 'swift test')
-      assert.deepEqual(got.runtime, [])
-    })
-
-    test('a swift stack with no nested package has nothing uncovered', () => {
-      assert.deepEqual(detectStack(SWIFT, null).uncovered, [])
-    })
-
-    fails('Package.swift and go.mod', [...SWIFT, 'go.mod'], null, /more than one stack at the root: go\.mod, Package\.swift/)
-    fails('Package.swift and requirements.txt', [...SWIFT, 'requirements.txt'], null, /more than one stack at the root: requirements\.txt, Package\.swift/)
-    fails('Package.swift and a package.json with a real test script', [...SWIFT, 'package.json'], REAL, /more than one stack at the root: package\.json, Package\.swift/)
-
-    test('a package.json with no real test script does not count as a second stack', () => {
-      const got = detectStack([...SWIFT, 'package.json'], { scripts: { test: 'echo "Error: no test specified" && exit 1' } })
-      assert.equal(got.ok, true)
-      assert.equal(got.test, 'swift test')
-    })
-
-    fails(
-      'test files only under nested packages, with no root Package.swift',
-      ['Packages/Core/Package.swift', 'Packages/Core/Tests/CoreTests/CoreTests.swift'],
-      null,
-      /only under subfolders.*Packages\/Core\//
-    )
-    fails(
-      'test files only under nested packages, next to a root Package.swift',
-      ['Package.swift', 'Packages/Core/Package.swift', 'Packages/Core/Tests/CoreTests/CoreTests.swift'],
-      null,
-      /only under subfolders.*Packages\/Core\//
-    )
-
-    test('the cropcast shape: root tests plus three nested packages sets up the root and names the others', () => {
-      const paths = [
-        'Package.swift',
-        'Tests/CropcastTests/AppTests.swift',
-        ...['RegionFrame', 'RegionMirror', 'VirtualDisplay'].flatMap((n) => [
-          `Packages/${n}/Package.swift`,
-          `Packages/${n}/Tests/${n}Tests/${n}Tests.swift`,
-        ]),
-      ]
-      const got = detectStack(paths, null)
-      assert.equal(got.ok, true)
-      assert.equal(got.test, 'swift test')
-      assert.deepEqual(got.uncovered, ['Packages/RegionFrame', 'Packages/RegionMirror', 'Packages/VirtualDisplay'])
-    })
-
-    test('a nested package without tests is not named', () => {
-      const got = detectStack([...SWIFT, 'Packages/Core/Package.swift', 'Packages/Core/Sources/Core/Core.swift'], null)
-      assert.deepEqual(got.uncovered, [])
-    })
-
-    test('a nested package named once even when it holds several test files', () => {
-      const paths = [...SWIFT, 'Packages/Core/Package.swift', 'Packages/Core/Tests/ATests.swift', 'Packages/Core/Tests/BTests.swift']
-      assert.deepEqual(detectStack(paths, null).uncovered, ['Packages/Core'])
-    })
-
-    test('the other stacks have no uncovered list', () => {
-      assert.equal('uncovered' in detectStack(['go.mod', 'a_test.go'], null), false)
-      assert.equal('uncovered' in detectStack(['package.json', 'a.test.js'], REAL), false)
-    })
-  })
-
-  test('test files in a subfolder with a manifest do not matter when others sit outside one', () => {
-    const paths = ['package.json', 'a.test.js', 'dashboard/package.json', 'dashboard/b.test.js']
-    assert.equal(detectStack(paths, REAL).ok, true)
-  })
-
-  test('test files in a subfolder with no manifest of its own are fine', () => {
-    assert.equal(detectStack(['package.json', 'src/a.test.js'], REAL).ok, true)
-  })
-})
-
-describe('buildCiYaml', () => {
-  const NPM = {
-    branch: 'main',
-    install: 'npm ci',
-    test: 'npm test',
-    runtime: [{ uses: 'actions/setup-node@v7', with: { 'node-version-file': '.nvmrc' } }],
-  }
-
-  test('writes the whole workflow for a detected npm repo', () => {
-    assert.equal(
-      buildCiYaml(NPM),
-      [
-        'name: CI',
-        '',
-        'on:',
-        '  pull_request:',
-        '    types: [opened, synchronize, reopened, ready_for_review]',
-        '  push:',
-        '    branches: ["main"]',
-        '',
-        'concurrency:',
-        '  group: ${{ github.workflow }}-${{ github.ref }}',
-        '  cancel-in-progress: true',
-        '',
-        'jobs:',
-        '  tests:',
-        '    runs-on: ubuntu-latest',
-        '    timeout-minutes: 10',
-        '    steps:',
-        '      - uses: actions/checkout@v7',
-        '      - uses: actions/setup-node@v7',
-        '        with:',
-        '          node-version-file: ".nvmrc"',
-        '      - name: Install dependencies',
-        '        run: "npm ci"',
-        '      - name: Test',
-        '        run: "npm test"',
-        '',
-      ].join('\n')
-    )
-  })
-
-  test('the one job has the id tests and no name, so the check is called tests', () => {
-    const text = buildCiYaml(NPM)
-    assert.match(text, /^jobs:\n {2}tests:\n/m)
-    assert.equal((text.match(/^ {2}[A-Za-z_-]+:$/gm) ?? []).length, 3, 'pull_request, push and the one job')
-    assert.doesNotMatch(text, /^ {4}name:/m)
-    assert.doesNotMatch(text, /matrix|strategy/)
-  })
-
-  test('keeps the cost rules: timeout, concurrency, no paths-ignore, no placeholders', () => {
-    const text = buildCiYaml(NPM)
-    assert.match(text, /^ {4}timeout-minutes: 10$/m)
-    assert.match(text, /^ {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}$/m)
-    assert.match(text, /^ {2}cancel-in-progress: true$/m)
-    assert.doesNotMatch(text, /paths-ignore|echo|\bif:/)
-  })
-
-  test('quotes the default branch, so an odd name stays one YAML string', () => {
-    assert.match(buildCiYaml({ ...NPM, branch: 'release/1.0' }), /^ {4}branches: \["release\/1\.0"\]$/m)
-    assert.match(buildCiYaml({ ...NPM, branch: 'a"b' }), /^ {4}branches: \["a\\"b"\]$/m)
-  })
-
-  test('quotes version strings, so 3.10 does not read as 3.1', () => {
-    const runtime = [{ uses: 'actions/setup-python@v7', with: { 'python-version': '3.10' } }]
-    assert.match(buildCiYaml({ ...NPM, runtime }), /^ {10}python-version: "3\.10"$/m)
-  })
-
-  test('quotes given commands with JSON quoting', () => {
-    const text = buildCiYaml({ branch: 'main', install: 'npm run "setup": all', test: 'make test # fast', runtime: [] })
-    assert.match(text, /^ {8}run: "npm run \\"setup\\": all"$/m)
-    assert.match(text, /^ {8}run: "make test # fast"$/m)
-  })
-
-  test('given commands have no runtime setup step and rely on ubuntu-latest', () => {
-    const text = buildCiYaml({ branch: 'main', install: 'make deps', test: 'make test', runtime: [] })
-    assert.doesNotMatch(text, /setup-/)
-    assert.match(text, /- uses: actions\/checkout@v7\n {6}- name: Install dependencies\n/)
-  })
-
-  test('a null install leaves out the install step', () => {
-    const runtime = [{ uses: 'actions/setup-go@v7', with: { 'go-version-file': 'go.mod' } }]
-    const text = buildCiYaml({ branch: 'main', install: null, test: 'go test ./...', runtime })
-    assert.doesNotMatch(text, /Install dependencies/)
-    assert.match(text, /^ {8}run: "go test \.\/\.\.\."$/m)
-  })
-
-  test('a setup action with no inputs has no with key', () => {
-    const runtime = [{ uses: 'pnpm/action-setup@v6', with: {} }]
-    const text = buildCiYaml({ ...NPM, runtime })
-    assert.match(text, /- uses: pnpm\/action-setup@v6\n {6}- name: Install dependencies/)
-  })
-
-  test('uses no em dashes', () => {
-    assert.equal(buildCiYaml(NPM).includes('—'), false)
-  })
-
-  describe('swift on a macOS runner (issue #582)', () => {
-    const SWIFT = { branch: 'main', install: null, test: 'swift test', runtime: [], runner: 'macos-latest', timeout: 15 }
-
-    test('writes the whole workflow: macos-latest, 15 minutes, checkout then Test, no setup or install step', () => {
-      assert.equal(
-        buildCiYaml(SWIFT),
-        [
-          'name: CI',
-          '',
-          'on:',
-          '  pull_request:',
-          '    types: [opened, synchronize, reopened, ready_for_review]',
-          '  push:',
-          '    branches: ["main"]',
-          '',
-          'concurrency:',
-          '  group: ${{ github.workflow }}-${{ github.ref }}',
-          '  cancel-in-progress: true',
-          '',
-          'jobs:',
-          '  tests:',
-          '    runs-on: macos-latest',
-          '    timeout-minutes: 15',
-          '    steps:',
-          '      - uses: actions/checkout@v7',
-          '      - name: Test',
-          '        run: "swift test"',
-          '',
-        ].join('\n')
-      )
-    })
-
-    test('keeps the cost rules: concurrency, a timeout, no paths-ignore', () => {
-      const text = buildCiYaml(SWIFT)
-      assert.match(text, /^ {4}timeout-minutes: \d+$/m)
-      assert.match(text, /^ {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}$/m)
-      assert.match(text, /^ {2}cancel-in-progress: true$/m)
-      assert.doesNotMatch(text, /paths-ignore|echo|\bif:|setup-|Install dependencies/)
-    })
-
-    test('without a runner and a timeout the job is the Linux one', () => {
-      const text = buildCiYaml({ ...SWIFT, runner: undefined, timeout: undefined })
-      assert.match(text, /^ {4}runs-on: ubuntu-latest$/m)
-      assert.match(text, /^ {4}timeout-minutes: 10$/m)
-    })
-  })
-
-  describe('ciRunner', () => {
-    test('a root Package.swift gets macos-latest and 15 minutes', () => {
-      assert.deepEqual(ciRunner(['Package.swift', 'Tests/ATests.swift']), { runner: 'macos-latest', timeout: 15 })
-    })
-
-    test('a root Package.swift next to another manifest still gets macos-latest', () => {
-      assert.equal(ciRunner(['Package.swift', 'package.json']).runner, 'macos-latest')
-    })
-
-    test('every tree without a root Package.swift gets ubuntu-latest and 10 minutes', () => {
-      for (const paths of [[], ['package.json'], ['go.mod'], ['Packages/Core/Package.swift'], ['src/Package.swift']]) {
-        assert.deepEqual(ciRunner(paths), { runner: 'ubuntu-latest', timeout: 10 }, paths.join(','))
-      }
-    })
-  })
-})
-
-// ---------------------------------------------------------------------------
-// planChanges / evaluate
 // ---------------------------------------------------------------------------
 const CARRY_FALSE = {
   required_linear_history: false,
@@ -1399,27 +834,6 @@ describe('evaluate', () => {
       const expected = plan.needsCi ? [...plan.changes, 'needs CI first'] : plan.changes
       assert.deepEqual(evaluate(facts).missing, expected, name)
     }
-  })
-
-  test('set up exactly when not blocked, no CI is needed and there are no writes', () => {
-    // Every fixture, with the labels in place: Apply writes the labels on every repo
-    // without them, the one gap the next test covers.
-    for (const [name, fixture] of Object.entries(FIXTURES)) {
-      const facts = { ...fixture, labels: LABELS, pipelineLabels: true }
-      const plan = planChanges(facts)
-      const nothingToDo = plan.blocked === null && !plan.needsCi && buildWrites(TARGET, facts).length === 0
-      assert.equal(evaluate(facts).state === 'set up', nothingToDo, name)
-    }
-  })
-
-  test('a repo without the pipeline labels reads as set up in Check, and Apply still writes the labels and the review check', () => {
-    // Check does not count the labels as a gap: the guard treats a repo that is not set up
-    // as closed to writes, and the labels come with the first Apply (#651).
-    const facts = FIXTURES['fully set up']
-    assert.equal(evaluate(facts).state, 'set up')
-    const ops = buildWrites(TARGET, facts)
-    assert.deepEqual(ops.slice(0, 6), LABELS.map(labelPost))
-    assert.deepEqual(ops[6].body.required_status_checks.contexts, ['Unit tests', 'orchestrai/review'])
   })
 
   test('the new items show as missing', () => {
@@ -1775,26 +1189,6 @@ describe('collect', () => {
     assert.equal(widget.facts.testFilesTruncated, true)
   })
 
-  test('facts.labels keeps only the six workflow labels, as name, color and description', () => {
-    const table = {
-      ...responses,
-      'api --paginate --slurp repos/octo/widget-api/labels?per_page=100': json([
-        [{ id: 1, name: 'bug', color: 'd73a4a', description: 'Something is broken' }],
-        [
-          { id: 2, name: 'size:S', color: 'c2e0c6', description: 'Under 1 hour. One focused change.', default: false },
-          { id: 3, name: 'in-progress', color: 'FBCA04', description: null },
-          { id: 4, name: 'SIZE:M', color: '000000', description: '' },
-        ],
-      ]),
-    }
-    const widget = collect(recordingRunner(table).run).entries.find((e) => e.repo === 'octo/widget-api')
-    assert.deepEqual(widget.facts.labels, [
-      { name: 'size:S', color: 'c2e0c6', description: 'Under 1 hour. One focused change.' },
-      { name: 'in-progress', color: 'FBCA04', description: null },
-    ])
-    assert.equal(widget.facts.pipelineLabels, false)
-  })
-
   test('an unreadable protection response becomes an error entry, not a state', () => {
     const table = {
       ...responses,
@@ -2002,7 +1396,7 @@ const labelPatch = (l) => ({
 // what is left to write is only what a test changes.
 const labeled = (over = {}) =>
   baseFacts({
-    labels: LABELS,
+    defaultBranch: 'main', labels: LABELS,
     pipelineLabels: true,
     protection: { ...PROTECTED, requiredChecks: ['Unit tests', 'orchestrai/review'] },
     ...over,
@@ -2014,7 +1408,7 @@ const noProtection = labeled({ protection: { kind: 'none' }, allowAutoMerge: fal
 // ---------------------------------------------------------------------------
 describe('buildWrites', () => {
   const putBody = (over = {}) => ({
-    required_status_checks: { strict: false, contexts: ['Unit tests', 'orchestrai/review'] },
+    required_status_checks: { strict: false, contexts: ['Unit tests'] },
     enforce_admins: true,
     required_pull_request_reviews: {
       required_approving_review_count: 0,
@@ -2038,28 +1432,6 @@ describe('buildWrites', () => {
     assert.deepEqual(buildWrites(TARGET, facts), [
       { method: 'PUT', path: 'repos/octo/widget/branches/main/protection', body: putBody() },
     ])
-  })
-
-  test('repo only: one PATCH with just the settings that are off', () => {
-    assert.deepEqual(buildWrites(TARGET, labeled({ allowAutoMerge: false })), [
-      { method: 'PATCH', path: 'repos/octo/widget', body: { allow_auto_merge: true } },
-    ])
-    assert.deepEqual(buildWrites(TARGET, labeled({ allowSquashMerge: false })), [
-      { method: 'PATCH', path: 'repos/octo/widget', body: { allow_squash_merge: true } },
-    ])
-  })
-
-  test('both: protection first, then the repo settings', () => {
-    const ops = buildWrites(TARGET, noProtection)
-    assert.deepEqual(
-      ops.map((o) => o.method),
-      ['PUT', 'PATCH']
-    )
-    assert.deepEqual(ops[1].body, { allow_auto_merge: true, allow_squash_merge: true })
-  })
-
-  test('nothing to change gives no writes', () => {
-    assert.deepEqual(buildWrites(TARGET, labeled()), [])
   })
 
   test('copied values pass through into the PUT', () => {
@@ -2086,189 +1458,8 @@ describe('buildWrites', () => {
     assert.equal(put.body.required_pull_request_reviews.dismiss_stale_reviews, true)
   })
 
-  test('required contexts are the desired set, sorted', () => {
-    const facts = labeled({
-      pipelineLabels: true,
-      ciChecks: ['zz', 'Unit tests'],
-      protection: { ...PROTECTED, requiredChecks: ['Gone'] },
-    })
-    const [put] = buildWrites(TARGET, facts)
-    assert.deepEqual(put.body.required_status_checks, {
-      strict: false,
-      contexts: ['Unit tests', 'orchestrai/review', 'zz'],
-    })
-  })
-
-  test('a repo with up to date required gets a PUT that turns it off (#630)', () => {
-    const [put, ...rest] = buildWrites(TARGET, { ...FIXTURES['strict on'], labels: LABELS })
-    assert.equal(rest.length, 0)
-    assert.equal(put.method, 'PUT')
-    assert.equal(put.body.required_status_checks.strict, false)
-  })
-
-  test('the branch name is encoded in the path', () => {
-    const [put] = buildWrites({ repo: 'octo/widget', branch: 'release/1' }, noProtection)
-    assert.equal(put.path, 'repos/octo/widget/branches/release%2F1/protection')
-  })
-
-  test('returns no writes exactly when there is nothing to change', () => {
-    // The CI setup path writes the labels and the tests check, so what is left
-    // to change is judged on the facts after Apply, as buildWrites does.
-    // Labels are written on every apply, so a fixture is judged with its labels in place.
-    for (const [name, fixture] of Object.entries(FIXTURES)) {
-      const facts = { ...fixture, labels: LABELS }
-      assert.equal(buildWrites(TARGET, facts).length === 0, planChanges(factsAfterApply(facts)).changes.length === 0, name)
-    }
-  })
-
-  describe('labels on every apply', () => {
-    // Test files and no finished PR check: where Apply refuses today.
-    const ciPath = (over = {}) => baseFacts({ ...NO_CI, ...over })
-    const labelOps = (ops) => ops.filter((o) => o.path.includes('/labels'))
-
-    test('no labels yet: six creates in table order, then the PUT, then the repo PATCH', () => {
-      const ops = buildWrites(TARGET, ciPath({ protection: { kind: 'none' }, allowAutoMerge: false }))
-      assert.deepEqual(ops.slice(0, 6), LABELS.map(labelPost))
-      assert.deepEqual(
-        ops.slice(6).map((o) => o.method),
-        ['PUT', 'PATCH']
-      )
-      assert.equal(ops.length, 8)
-    })
-
-    test('the PUT requires the tests check and the review check', () => {
-      const ops = buildWrites(TARGET, ciPath())
-      const put = ops.find((o) => o.method === 'PUT')
-      assert.deepEqual(put.body.required_status_checks.contexts, ['orchestrai/review', 'tests'])
-    })
-
-    test('labels that already match are not written, and the PUT still requires the verdicts', () => {
-      const ops = buildWrites(TARGET, ciPath({ labels: LABELS.map((l) => have(l)), pipelineLabels: true }))
-      assert.deepEqual(labelOps(ops), [])
-      assert.deepEqual(ops[0].body.required_status_checks.contexts, ['orchestrai/review', 'tests'])
-    })
-
-    test('a color that differs only in case is not a difference', () => {
-      const labels = LABELS.map((l) => have(l, { color: l.color.toLowerCase() === l.color ? l.color.toUpperCase() : l.color.toLowerCase() }))
-      assert.deepEqual(labelOps(buildWrites(TARGET, ciPath({ labels }))), [])
-    })
-
-    test('one label with another color: one PATCH on its encoded path, the other five are not written', () => {
-      const labels = LABELS.map((l) => have(l, l.name === 'size:S' ? { color: '000000' } : {}))
-      const ops = labelOps(buildWrites(TARGET, ciPath({ labels })))
-      assert.deepEqual(ops, [
-        { method: 'PATCH', path: 'repos/octo/widget/labels/size%3AS', body: { color: 'c2e0c6', description: 'Under 1 hour. One focused change.' } },
-      ])
-    })
-
-    test('a missing description counts as an empty one, so the label is updated', () => {
-      const labels = LABELS.map((l) => have(l, l.name === 'needs-human' ? { description: null } : {}))
-      const ops = labelOps(buildWrites(TARGET, ciPath({ labels })))
-      assert.deepEqual(ops.map((o) => [o.method, o.path]), [['PATCH', 'repos/octo/widget/labels/needs-human']])
-    })
-
-    test('a label with the same name in another case is created, not updated', () => {
-      const labels = [have(LABELS[0], { name: 'SIZE:S' })]
-      const ops = labelOps(buildWrites(TARGET, ciPath({ labels })))
-      assert.deepEqual(ops, LABELS.map(labelPost))
-    })
-
-    test('a repo with CI and no labels gets the six creates, then a PUT that requires the review check', () => {
-      const ops = buildWrites(TARGET, baseFacts({ protection: { kind: 'none' } }))
-      assert.deepEqual(ops.slice(0, 6), LABELS.map(labelPost))
-      assert.equal(ops[6].method, 'PUT')
-      assert.deepEqual(ops[6].body.required_status_checks.contexts, ['Unit tests', 'orchestrai/review'])
-    })
-
-    test('a protected repo with CI and no labels gets the creates and a PUT that adds the review check', () => {
-      const ops = buildWrites(TARGET, baseFacts())
-      assert.deepEqual(ops.slice(0, 6), LABELS.map(labelPost))
-      assert.deepEqual(
-        ops.slice(6).map((o) => [o.method, o.body.required_status_checks.contexts]),
-        [['PUT', ['Unit tests', 'orchestrai/review']]]
-      )
-    })
-
-    test('a repo with CI, matching labels and the review check required gets no writes', () => {
-      const facts = baseFacts({
-        labels: LABELS.map((l) => have(l)),
-        pipelineLabels: true,
-        protection: { ...PROTECTED, requiredChecks: ['Unit tests', 'orchestrai/review'] },
-      })
-      assert.deepEqual(buildWrites(TARGET, facts), [])
-    })
-
-    test('a repo with CI and one label off gets one PATCH and no PUT when the review check is already required', () => {
-      const facts = baseFacts({
-        labels: LABELS.map((l) => have(l, l.name === 'size:M' ? { color: '000000' } : {})),
-        pipelineLabels: true,
-        protection: { ...PROTECTED, requiredChecks: ['Unit tests', 'orchestrai/review'] },
-      })
-      assert.deepEqual(buildWrites(TARGET, facts), [labelPatch(LABELS[1])])
-    })
-
-    test('a repo with no test files and no CI gets the labels too', () => {
-      const ops = labelOps(buildWrites(TARGET, ciPath({ testFileCount: 0, protection: { kind: 'none' } })))
-      assert.deepEqual(ops, LABELS.map(labelPost))
-    })
-
-    test('every label write passes the write fence and fails the read guard', () => {
-      const labels = LABELS.map((l, i) => (i === 0 ? have(l, { color: '000000' }) : i === 1 ? have(l) : null)).filter(Boolean)
-      const ops = labelOps(buildWrites(TARGET, ciPath({ labels })))
-      assert.equal(ops.length, 5)
-      for (const op of ops) {
-        assert.equal(isAllowedWrite(writeArgs(op), op.body, TARGET), true, op.path)
-        assert.equal(isReadOnly(writeArgs(op)), false, op.path)
-      }
-    })
-  })
-
-  describe('factsAfterApply', () => {
-    test('on the CI setup path it adds the tests check and the pipeline labels', () => {
-      const facts = baseFacts(NO_CI)
-      const after = factsAfterApply(facts)
-      assert.deepEqual(after.ciChecks, ['tests'])
-      assert.equal(after.pipelineLabels, true)
-      assert.equal(after.testFileCount, facts.testFileCount)
-      assert.deepEqual(facts.ciChecks, [], 'the input is not changed')
-      assert.equal(facts.pipelineLabels, false)
-    })
-
-    test('on a repo with CI it adds the pipeline labels and keeps the checks', () => {
-      const facts = baseFacts()
-      const after = factsAfterApply(facts)
-      assert.deepEqual(after.ciChecks, ['Unit tests'])
-      assert.equal(after.pipelineLabels, true)
-      assert.equal(facts.pipelineLabels, false, 'the input is not changed')
-    })
-
-    test('on a repo with no test files it adds the pipeline labels and no tests check', () => {
-      const after = factsAfterApply(baseFacts({ ...NO_CI, testFileCount: 0 }))
-      assert.deepEqual(after.ciChecks, [])
-      assert.equal(after.pipelineLabels, true)
-    })
-
-    test('the plan after Apply is one the read after the writes calls set up', () => {
-      const after = factsAfterApply(baseFacts({ ...NO_CI, protection: { kind: 'none' } }))
-      assert.equal(planChanges(after).needsCi, false)
-      assert.deepEqual(planChanges(after).requiredChecks, ['orchestrai/review', 'tests'])
-    })
-  })
-
-  test('every write passes the write fence and fails the read guard', () => {
-    for (const [name, facts] of Object.entries(FIXTURES)) {
-      for (const op of buildWrites(TARGET, facts)) {
-        const args = writeArgs(op)
-        assert.equal(isAllowedWrite(args, op.body, TARGET), true, `${name}: ${args.join(' ')}`)
-        assert.equal(isReadOnly(args), false, `${name}: ${args.join(' ')}`)
-      }
-    }
-  })
 })
 
-// ---------------------------------------------------------------------------
-// confirmToken
-// ---------------------------------------------------------------------------
 describe('confirmToken', () => {
   const ops = buildWrites(TARGET, noProtection)
 
@@ -2290,106 +1481,8 @@ describe('confirmToken', () => {
     assert.notEqual(confirmToken(TARGET, more), base)
   })
 
-  test('a token for a plan without CI is the same as before the ci argument existed', () => {
-    // Pinned from the code as it stood before #551, so a change here breaks every shown token. Re-taken in #630, when the PUT body went to strict: false, and in #651, when the PUT began to require the review check on every apply.
-    assert.equal(confirmToken(TARGET, ops), '56f5479774ca')
-    assert.equal(confirmToken(TARGET, ops, undefined), '56f5479774ca')
-    assert.equal(confirmToken(TARGET, ops, null), '56f5479774ca')
-  })
-
-  test('covers the ci object, the file text included', () => {
-    const ci = { install: 'npm ci', test: 'npm test', text: 'name: CI\n', check: 'tests' }
-    const base = confirmToken(TARGET, ops)
-    const withCi = confirmToken(TARGET, ops, ci)
-    assert.notEqual(withCi, base)
-    assert.equal(withCi, confirmToken(TARGET, ops, { ...ci }))
-    assert.notEqual(confirmToken(TARGET, ops, { ...ci, text: 'name: CI \n' }), withCi)
-    assert.notEqual(confirmToken(TARGET, ops, { ...ci, test: 'npm run t' }), withCi)
-    assert.notEqual(confirmToken(TARGET, ops, { ...ci, install: null }), withCi)
-  })
 })
 
-describe('buildWrites on the CI setup path', () => {
-  const needsCi = baseFacts({ ...NO_CI, protection: { kind: 'none' }, allowAutoMerge: false, allowSquashMerge: false })
-
-  test('buildWrites on a repo that needs CI requires tests and the review check', () => {
-    const put = buildWrites(TARGET, needsCi).find((op) => op.method === 'PUT')
-    assert.deepEqual(put.body.required_status_checks, {
-      strict: false,
-      contexts: ['orchestrai/review', 'tests'],
-    })
-  })
-})
-
-// ---------------------------------------------------------------------------
-// planText and opText
-// ---------------------------------------------------------------------------
-describe('planText', () => {
-  const ciFacts = baseFacts({ ...NO_CI, protection: { kind: 'none' }, allowAutoMerge: false })
-  const plan = planChanges(factsAfterApply(ciFacts))
-  const ops = buildWrites(TARGET, ciFacts)
-  const text = planText(TARGET, plan, ops, confirmToken(TARGET, ops))
-  const lines = text.trimEnd().split('\n')
-
-  test('prints a labels block straight after the header line', () => {
-    assert.match(lines[0], /^octo\/widget: not set up/)
-    assert.equal(lines[1], 'labels:')
-    assert.equal(lines[2], '  create size:S, color c2e0c6: Under 1 hour. One focused change.')
-    assert.equal(lines[7], '  create needs-human, color B60205: Agent loop exhausted or blocked; human decision needed.')
-    assert.equal(lines[8], 'changes:')
-  })
-
-  test('prints an update line for a label that differs', () => {
-    const labels = LABELS.map((l) => ({ ...l, color: l.name === 'size:M' ? '000000' : l.color }))
-    const withUpdate = buildWrites(TARGET, { ...ciFacts, labels })
-    const got = planText(TARGET, plan, withUpdate, 'abc').split('\n')
-    assert.equal(got[1], 'labels:')
-    assert.equal(got[2], '  update size:M, color BFD4F2: 1 to 3 hours.')
-    assert.equal(got[3], 'changes:')
-  })
-
-  test('names the label on each write line, because the six creates share one path', () => {
-    assert.ok(lines.includes('  POST repos/octo/widget/labels (size:S)'))
-    assert.ok(lines.includes('  POST repos/octo/widget/labels (needs-human)'))
-    assert.ok(lines.includes('  PUT repos/octo/widget/branches/main/protection'))
-    assert.ok(lines.includes('  PATCH repos/octo/widget'))
-  })
-
-  test('prints no labels block when no label is written', () => {
-    const noLabels = buildWrites(TARGET, noProtection)
-    const got = planText(TARGET, planChanges(noProtection), noLabels, 'abc')
-    assert.equal(got.includes('labels:'), false)
-    assert.match(got, /^octo\/widget: not set up \(default branch main\)\nchanges:\n/)
-  })
-
-  test('the token is the last line and the required checks include the verdicts', () => {
-    assert.match(lines.at(-1), /^confirm token: [0-9a-f]{12}$/)
-    assert.ok(lines.includes('required checks after apply: orchestrai/review, tests'))
-  })
-
-  test('the token changes when a label body changes', () => {
-    const other = ops.map((o) => (o.path.endsWith('/labels') && o.body.name === 'size:S' ? { ...o, body: { ...o.body, color: '000000' } } : o))
-    assert.notEqual(confirmToken(TARGET, other), confirmToken(TARGET, ops))
-  })
-})
-
-describe('opText', () => {
-  test('is the method and path, plus the label name for a label write', () => {
-    assert.equal(opText({ method: 'PUT', path: 'repos/octo/widget/branches/main/protection', body: {} }), 'PUT repos/octo/widget/branches/main/protection')
-    assert.equal(opText({ method: 'PATCH', path: 'repos/octo/widget', body: {} }), 'PATCH repos/octo/widget')
-    assert.equal(opText(labelPost(LABELS[0])), 'POST repos/octo/widget/labels (size:S)')
-    assert.equal(opText(labelPatch(LABELS[0])), 'PATCH repos/octo/widget/labels/size%3AS (size:S)')
-  })
-
-  test('a repo whose owner is named labels is still a plain repo write', () => {
-    assert.equal(opText({ method: 'PATCH', path: 'repos/labels/widget', body: {} }), 'PATCH repos/labels/widget')
-  })
-})
-
-// ---------------------------------------------------------------------------
-// The CI setup writes (issue #561). The texts are copied here on purpose, the
-// same way LABELS is: a change to the script's constants has to fail a test.
-// ---------------------------------------------------------------------------
 const CI_BRANCH = 'orchestrai/ci-setup'
 const CI_FILE = '.github/workflows/ci.yml'
 const CI_MESSAGE = 'ci: add the tests workflow'
@@ -2432,16 +1525,12 @@ const CI_WRITES = { ref: ciRef, file: ciFile, pull: ciPull, merge: ciMerge, dele
 // Write fence
 // ---------------------------------------------------------------------------
 describe('isAllowedWrite', () => {
-  const [put, patch] = buildWrites(TARGET, noProtection)
+  const [put] = buildWrites(TARGET, noProtection)
   const putArgs = writeArgs(put)
-  const patchArgs = writeArgs(patch)
   const okPut = (over) => ({ ...put.body, ...over })
 
-  test('accepts the exact protection PUT and the exact repo PATCH', () => {
+  test('accepts the exact protection PUT', () => {
     assert.equal(isAllowedWrite(putArgs, put.body, TARGET), true)
-    assert.equal(isAllowedWrite(patchArgs, patch.body, TARGET), true)
-    assert.equal(isAllowedWrite(patchArgs, { allow_auto_merge: true }, TARGET), true)
-    assert.equal(isAllowedWrite(patchArgs, { allow_squash_merge: true }, TARGET), true)
   })
 
   test('encodes the branch the same way the path builder does', () => {
@@ -2526,392 +1615,23 @@ describe('isAllowedWrite', () => {
   for (const [name, body] of badPut) {
     test(`refuses a PUT with ${name}`, () => {
       assert.equal(isAllowedWrite(putArgs, body, TARGET), false)
+      assert.throws(() => writeGuarded(assert.fail, TARGET)(putArgs, body), /refusing/)
     })
   }
 
-  const badPatch = [
-    ['an empty object', {}],
-    ['a rename', { name: 'renamed' }],
-    ['archive', { archived: true }],
-    ['visibility', { private: false }],
-    ['a new default branch', { default_branch: 'dev' }],
-    ['a field next to the allowed one', { allow_auto_merge: true, archived: true }],
-    ['auto merge turned off', { allow_auto_merge: false }],
-    ['squash turned off', { allow_squash_merge: false }],
-    ['a string true', { allow_auto_merge: 'true' }],
-    ['merge commits turned off', { allow_merge_commit: false }],
-    ['a null body', null],
-    ['an array body', [{ allow_auto_merge: true }]],
-  ]
-  for (const [name, body] of badPatch) {
-    test(`refuses a PATCH with ${name}`, () => {
-      assert.equal(isAllowedWrite(patchArgs, body, TARGET), false)
-    })
-  }
-})
-
-describe('isAllowedWrite: labels', () => {
-  for (const l of LABELS) {
-    test(`accepts the create for ${l.name}`, () => {
-      const op = labelPost(l)
-      assert.equal(isAllowedWrite(writeArgs(op), op.body, TARGET), true)
-    })
-    test(`accepts the update for ${l.name} on its own encoded path`, () => {
-      const op = labelPatch(l)
-      assert.equal(isAllowedWrite(writeArgs(op), op.body, TARGET), true)
-    })
-  }
-
-  const [s, m] = LABELS
-  const postArgs = writeArgs(labelPost(s))
-  const patchArgs = writeArgs(labelPatch(s))
-  const post = (body) => isAllowedWrite(postArgs, body, TARGET)
-  const patch = (body) => isAllowedWrite(patchArgs, body, TARGET)
-
-  const badCreate = [
-    ['a seventh name', { ...labelPost(s).body, name: 'size:XXL' }],
-    ['a name in another case', { ...labelPost(s).body, name: 'SIZE:S' }],
-    ['a wrong color', { ...labelPost(s).body, color: '000000' }],
-    ['the right color in another case', { ...labelPost(s).body, color: 'C2E0C6' }],
-    ['a wrong description', { ...labelPost(s).body, description: 'Something else.' }],
-    ['no description', { name: s.name, color: s.color }],
-    ['an extra key', { ...labelPost(s).body, new_name: 'size:Z' }],
-    ['the color and description of another label', { name: s.name, color: m.color, description: m.description }],
-    ['a null body', null],
-    ['an array body', [labelPost(s).body]],
-    ['a string body', '{}'],
-  ]
-  for (const [name, body] of badCreate) {
-    test(`refuses a create with ${name}`, () => assert.equal(post(body), false))
-  }
-
-  const badUpdate = [
-    ['a name key', { name: s.name, color: s.color, description: s.description }],
-    ['an extra new_name key', { ...labelPatch(s).body, new_name: 'size:Z' }],
-    ['a missing description', { color: s.color }],
-    ['a missing color', { description: s.description }],
-    ['a wrong color', { ...labelPatch(s).body, color: '000000' }],
-    ['the right color in another case', { ...labelPatch(s).body, color: 'C2E0C6' }],
-    ['a wrong description', { ...labelPatch(s).body, description: 'Something else.' }],
-    ["another label's body on this path", labelPatch(m).body],
-    ['a null body', null],
-    ['an array body', [labelPatch(s).body]],
-    ['a string body', '{}'],
-  ]
-  for (const [name, body] of badUpdate) {
-    test(`refuses an update with ${name}`, () => assert.equal(patch(body), false))
-  }
-
-  const refused = [
-    ['an update on a path that is not encoded', ['api', '-X', 'PATCH', 'repos/octo/widget/labels/size:S', '--input', '-'], labelPatch(s).body],
-    ['an update on a seventh name', ['api', '-X', 'PATCH', 'repos/octo/widget/labels/bug', '--input', '-'], labelPatch(s).body],
-    ['an update on a name in another case', ['api', '-X', 'PATCH', 'repos/octo/widget/labels/SIZE%3AS', '--input', '-'], labelPatch(s).body],
-    ['an update on a path with a query string', ['api', '-X', 'PATCH', 'repos/octo/widget/labels/size%3AS?x=1', '--input', '-'], labelPatch(s).body],
-    ['a create on another repo', ['api', '-X', 'POST', 'repos/octo/other/labels', '--input', '-'], labelPost(s).body],
-    ['an update on another repo', ['api', '-X', 'PATCH', 'repos/octo/other/labels/size%3AS', '--input', '-'], labelPatch(s).body],
-    ['a create on a longer path', ['api', '-X', 'POST', 'repos/octo/widget/labels/size%3AS', '--input', '-'], labelPost(s).body],
-    ['a delete on the labels path', ['api', '-X', 'DELETE', 'repos/octo/widget/labels', '--input', '-'], labelPost(s).body],
-    ['a delete on a label path', ['api', '-X', 'DELETE', 'repos/octo/widget/labels/size%3AS', '--input', '-'], labelPatch(s).body],
-    ['a PUT on a label path', ['api', '-X', 'PUT', 'repos/octo/widget/labels/size%3AS', '--input', '-'], labelPatch(s).body],
-    ['a POST on the repo path', ['api', '-X', 'POST', 'repos/octo/widget', '--input', '-'], labelPost(s).body],
-    ['a create with -f fields', ['api', '-X', 'POST', 'repos/octo/widget/labels', '-f', 'name=size:S'], labelPost(s).body],
-  ]
-  for (const [name, args, body] of refused) {
-    test(`refuses ${name}`, () => assert.equal(isAllowedWrite(args, body, TARGET), false))
-  }
-
-  test('refuses the label read when given a label body', () => {
-    const read = ['api', '--paginate', '--slurp', 'repos/octo/widget/labels?per_page=100']
-    assert.equal(isAllowedWrite(read, labelPost(s).body, TARGET), false)
-    assert.equal(isAllowedWrite(['api', 'repos/octo/widget/labels'], labelPost(s).body, TARGET), false)
-  })
-
-  test('the read guard refuses every label write', () => {
-    for (const l of LABELS) {
-      assert.equal(isReadOnly(writeArgs(labelPost(l))), false)
-      assert.equal(isReadOnly(writeArgs(labelPatch(l))), false)
-    }
-  })
-
-  test('a label path encodes the colon, so the fence and the path builder agree', () => {
-    assert.equal(labelPatch(s).path, 'repos/octo/widget/labels/size%3AS')
-  })
-})
-
-describe('writeArgs for the CI setup writes', () => {
-  test('is the 6-argument form for a body and the 4-argument form for DELETE', () => {
-    assert.deepEqual(writeArgs({ method: 'POST', path: 'repos/octo/widget/git/refs', body: ciRef.body }), ciRef.args)
-    assert.deepEqual(writeArgs({ method: 'PUT', path: `repos/octo/widget/contents/${CI_FILE}`, body: ciFile.body }), ciFile.args)
-    assert.deepEqual(writeArgs({ method: 'DELETE', path: `repos/octo/widget/git/refs/heads/${CI_BRANCH}` }), ciDelete.args)
-  })
-})
-
-describe('isAllowedWrite: the CI setup writes', () => {
-  const ok = (w, ci) => isAllowedWrite(w.args, w.body, TARGET, ci)
-
-  test('accepts each of the five writes with a context that has a PR', () => {
-    for (const [name, w] of Object.entries(CI_WRITES)) assert.equal(ok(w, CI_WITH_PR), true, name)
-  })
-
-  test('accepts the first three while the PR is still null, and refuses merge and delete', () => {
-    assert.equal(ok(ciRef, CI_NO_PR), true)
-    assert.equal(ok(ciFile, CI_NO_PR), true)
-    assert.equal(ok(ciPull, CI_NO_PR), true)
-    assert.equal(ok(ciMerge, CI_NO_PR), false)
-    assert.equal(ok(ciDelete, CI_NO_PR), false)
-  })
-
-  test('the PR base is the target branch', () => {
-    const release = { repo: 'octo/widget', branch: 'release/1' }
-    assert.equal(isAllowedWrite(ciPull.args, { ...ciPull.body, base: 'release/1' }, release, CI_NO_PR), true)
-    assert.equal(isAllowedWrite(ciPull.args, ciPull.body, release, CI_NO_PR), false)
-  })
-
-  test('with no CI context, which is the normal path, every one of them is refused', () => {
-    for (const ci of [undefined, null]) {
-      for (const [name, w] of Object.entries(CI_WRITES)) assert.equal(ok(w, ci), false, name)
-    }
-  })
-
-  test('a malformed CI context refuses everything and never throws', () => {
-    const contexts = [
-      'text',
-      42,
-      [],
-      {},
-      { pr: { number: 12, sha: PR_SHA } },
-      { text: undefined, pr: CI_WITH_PR.pr },
-      { text: null, pr: CI_WITH_PR.pr },
-      { text: 5, pr: CI_WITH_PR.pr },
-      { text: ['a'], pr: CI_WITH_PR.pr },
-    ]
-    for (const ci of contexts) {
-      for (const [name, w] of Object.entries(CI_WRITES)) {
-        assert.doesNotThrow(() => ok(w, ci), `${name} with ${JSON.stringify(ci)}`)
-        assert.equal(ok(w, ci), false, `${name} with ${JSON.stringify(ci)}`)
-      }
-    }
-  })
-
-  const badPrs = [
-    ['a string PR number', { number: '12', sha: PR_SHA }],
-    ['a zero PR number', { number: 0, sha: PR_SHA }],
-    ['a negative PR number', { number: -12, sha: PR_SHA }],
-    ['a fractional PR number', { number: 12.5, sha: PR_SHA }],
-    ['no PR number', { sha: PR_SHA }],
-    ['a short SHA', { number: 12, sha: PR_SHA.slice(0, 39) }],
-    ['an uppercase SHA', { number: 12, sha: PR_SHA.toUpperCase() }],
-    ['a non-hex SHA', { number: 12, sha: 'g'.repeat(40) }],
-    ['no SHA', { number: 12 }],
-    ['a PR that is a string', '12'],
-    ['a PR that is an array', [12, PR_SHA]],
-  ]
-  for (const [name, pr] of badPrs) {
-    test(`merge and delete are refused with ${name}`, () => {
-      const ci = { text: CI_TEXT, pr }
-      assert.equal(isAllowedWrite(ciMerge.args, { merge_method: 'squash', sha: pr.sha }, TARGET, ci), false)
-      assert.equal(isAllowedWrite(['api', '-X', 'PUT', `repos/octo/widget/pulls/${pr.number}/merge`, '--input', '-'], ciMerge.body, TARGET, ci), false)
-      assert.equal(ok(ciMerge, ci), false)
-      assert.equal(ok(ciDelete, ci), false)
-    })
-  }
-
-  // Each row changes one thing in an otherwise accepted call.
-  const withBody = (w, over) => [w.args, { ...w.body, ...over }]
-  const without = (w, key) => [w.args, (({ [key]: _, ...rest }) => rest)(w.body)]
-  const withArgs = (w, args, body = w.body) => [args, body]
-  const refused = [
-    // create ref
-    ['ref: refs/heads/main', ...withBody(ciRef, { ref: 'refs/heads/main' })],
-    ['ref: another branch', ...withBody(ciRef, { ref: 'refs/heads/orchestrai/other' })],
-    ['ref: a tag', ...withBody(ciRef, { ref: `refs/tags/${CI_BRANCH}` })],
-    ['ref: no refs/heads prefix', ...withBody(ciRef, { ref: CI_BRANCH })],
-    ['ref: a short sha', ...withBody(ciRef, { sha: 'a'.repeat(39) })],
-    ['ref: a non-string sha', ...withBody(ciRef, { sha: 7 })],
-    ['ref: an extra key', ...withBody(ciRef, { force: true })],
-    ['ref: no sha', ...without(ciRef, 'sha')],
-    ['ref: another repo', ...withArgs(ciRef, ['api', '-X', 'POST', 'repos/octo/other/git/refs', '--input', '-'])],
-    ['ref: PUT instead of POST', ...withArgs(ciRef, ['api', '-X', 'PUT', 'repos/octo/widget/git/refs', '--input', '-'])],
-    ['ref: PATCH an existing ref', ...withArgs(ciRef, ['api', '-X', 'PATCH', `repos/octo/widget/git/refs/heads/${CI_BRANCH}`, '--input', '-'])],
-    // put file
-    ['file: one byte off', ...withBody(ciFile, { content: b64(CI_TEXT + '\n') })],
-    ['file: the text is not base64', ...withBody(ciFile, { content: CI_TEXT })],
-    ['file: a sha key', ...withBody(ciFile, { sha: BASE_SHA })],
-    ['file: branch main', ...withBody(ciFile, { branch: 'main' })],
-    ['file: another message', ...withBody(ciFile, { message: 'chore: edit' })],
-    ['file: an extra key', ...withBody(ciFile, { committer: { name: 'x', email: 'x@y.z' } })],
-    ['file: no branch', ...without(ciFile, 'branch')],
-    ['file: another file', ...withArgs(ciFile, ['api', '-X', 'PUT', 'repos/octo/widget/contents/.github/workflows/other.yml', '--input', '-'])],
-    ['file: another repo', ...withArgs(ciFile, ['api', '-X', 'PUT', `repos/octo/other/contents/${CI_FILE}`, '--input', '-'])],
-    ['file: a query string', ...withArgs(ciFile, ['api', '-X', 'PUT', `repos/octo/widget/contents/${CI_FILE}?ref=main`, '--input', '-'])],
-    ['file: POST instead of PUT', ...withArgs(ciFile, ['api', '-X', 'POST', `repos/octo/widget/contents/${CI_FILE}`, '--input', '-'])],
-    ['file: DELETE with a body', ...withArgs(ciFile, ['api', '-X', 'DELETE', `repos/octo/widget/contents/${CI_FILE}`, '--input', '-'])],
-    // open PR
-    ['pull: draft true', ...withBody(ciPull, { draft: true })],
-    ['pull: draft as a string', ...withBody(ciPull, { draft: 'false' })],
-    ['pull: head main', ...withBody(ciPull, { head: 'main' })],
-    ['pull: a head from a fork', ...withBody(ciPull, { head: `evil:${CI_BRANCH}` })],
-    ['pull: another base', ...withBody(ciPull, { base: 'dev' })],
-    ['pull: another title', ...withBody(ciPull, { title: 'ci: other' })],
-    ['pull: another body', ...withBody(ciPull, { body: 'hello' })],
-    ['pull: an extra key', ...withBody(ciPull, { maintainer_can_modify: true })],
-    ['pull: no draft key', ...without(ciPull, 'draft')],
-    ['pull: another repo', ...withArgs(ciPull, ['api', '-X', 'POST', 'repos/octo/other/pulls', '--input', '-'])],
-    ['pull: a path under pulls', ...withArgs(ciPull, ['api', '-X', 'POST', 'repos/octo/widget/pulls/12', '--input', '-'])],
-    ['pull: PATCH on a PR', ...withArgs(ciPull, ['api', '-X', 'PATCH', 'repos/octo/widget/pulls/12', '--input', '-'], { state: 'closed' })],
-    // merge
-    ['merge: another PR number', ...withArgs(ciMerge, ['api', '-X', 'PUT', 'repos/octo/widget/pulls/13/merge', '--input', '-'])],
-    ['merge: a path with undefined', ...withArgs(ciMerge, ['api', '-X', 'PUT', 'repos/octo/widget/pulls/undefined/merge', '--input', '-'])],
-    ['merge: another repo', ...withArgs(ciMerge, ['api', '-X', 'PUT', 'repos/octo/other/pulls/12/merge', '--input', '-'])],
-    ['merge: a commit_title key', ...withBody(ciMerge, { commit_title: 'x' })],
-    ['merge: a commit_message key', ...withBody(ciMerge, { commit_message: 'x' })],
-    ['merge: merge method merge', ...withBody(ciMerge, { merge_method: 'merge' })],
-    ['merge: merge method rebase', ...withBody(ciMerge, { merge_method: 'rebase' })],
-    ['merge: another sha', ...withBody(ciMerge, { sha: 'c'.repeat(40) })],
-    ['merge: no sha', ...without(ciMerge, 'sha')],
-    ['merge: POST instead of PUT', ...withArgs(ciMerge, ['api', '-X', 'POST', 'repos/octo/widget/pulls/12/merge', '--input', '-'])],
-    ['merge: a query string', ...withArgs(ciMerge, ['api', '-X', 'PUT', 'repos/octo/widget/pulls/12/merge?x=1', '--input', '-'])],
-    // delete ref
-    ['delete: 6 arguments', ...withArgs(ciDelete, [...ciDelete.args, '--input', '-'])],
-    ['delete: 5 arguments', ...withArgs(ciDelete, [...ciDelete.args, '--paginate'])],
-    ['delete: refs/heads/main', ...withArgs(ciDelete, ['api', '-X', 'DELETE', 'repos/octo/widget/git/refs/heads/main'])],
-    ['delete: another branch', ...withArgs(ciDelete, ['api', '-X', 'DELETE', 'repos/octo/widget/git/refs/heads/orchestrai/other'])],
-    ['delete: a tag', ...withArgs(ciDelete, ['api', '-X', 'DELETE', `repos/octo/widget/git/refs/tags/${CI_BRANCH}`])],
-    ['delete: a longer path', ...withArgs(ciDelete, ['api', '-X', 'DELETE', `repos/octo/widget/git/refs/heads/${CI_BRANCH}/x`])],
-    ['delete: another repo', ...withArgs(ciDelete, ['api', '-X', 'DELETE', `repos/octo/other/git/refs/heads/${CI_BRANCH}`])],
-    ['delete: with a body', ciDelete.args, {}],
-    ['delete: the repo itself', ...withArgs(ciDelete, ['api', '-X', 'DELETE', 'repos/octo/widget'])],
-    ['delete: GET method', ...withArgs(ciDelete, ['api', '-X', 'GET', `repos/octo/widget/git/refs/heads/${CI_BRANCH}`])],
-    ['delete: --method form', ...withArgs(ciDelete, ['api', '--method=DELETE', `repos/octo/widget/git/refs/heads/${CI_BRANCH}`])],
-    // 4 arguments of any other kind
-    ['4 arguments: a PUT without --input', ['api', '-X', 'PUT', 'repos/octo/widget/branches/main/protection'], undefined],
-    ['4 arguments: another command', ['repo', '-X', 'DELETE', `repos/octo/widget/git/refs/heads/${CI_BRANCH}`], undefined],
-    ['4 arguments: another method flag', ['api', '-H', 'DELETE', `repos/octo/widget/git/refs/heads/${CI_BRANCH}`], undefined],
-  ]
-  for (const [name, args, body] of refused) {
-    test(`refuses ${name}`, () => {
+  test('the writer rejects every retired mutation including its former valid body', () => {
+    const patch = { method: 'PATCH', path: 'repos/octo/widget', body: { allow_auto_merge: true } }
+    const retired = [patch, labelPost(LABELS[0]), labelPatch(LABELS[0])].map(op => ({args: writeArgs(op), body: op.body}))
+    const calls = []
+    const write = writeGuarded((...args) => calls.push(args), TARGET, CI_WITH_PR)
+    for (const {args, body} of [...retired, ...Object.values(CI_WRITES)]) {
       assert.equal(isAllowedWrite(args, body, TARGET, CI_WITH_PR), false)
-    })
-  }
-
-  test('a context with a PR and a context without one differ only on merge and delete', () => {
-    const changed = Object.entries(CI_WRITES)
-      .filter(([, w]) => ok(w, CI_WITH_PR) !== ok(w, CI_NO_PR))
-      .map(([name]) => name)
-    assert.deepEqual(changed, ['merge', 'delete'])
-  })
-
-  test('the text in the file body is bound to ci.text', () => {
-    assert.equal(ok(ciFile, { text: CI_TEXT + '#', pr: null }), false)
-    assert.equal(ok(ciFile, { text: CI_TEXT, pr: null }), true)
-    assert.equal(ok(ciFile, { text: '', pr: null }), false)
-  })
-
-  test('multi-byte text is encoded as utf8', () => {
-    const text = 'name: tests # caf\u00e9\n'
-    const body = { ...ciFile.body, content: Buffer.from(text, 'utf8').toString('base64') }
-    assert.equal(isAllowedWrite(ciFile.args, body, TARGET, { text, pr: null }), true)
-    const latin1 = { ...ciFile.body, content: Buffer.from(text, 'latin1').toString('base64') }
-    assert.equal(isAllowedWrite(ciFile.args, latin1, TARGET, { text, pr: null }), false)
+      assert.throws(() => write(args, body), /refusing/)
+    }
+    assert.deepEqual(calls, [])
   })
 })
 
-describe('writeGuarded', () => {
-  const [put, patch] = buildWrites(TARGET, noProtection)
-
-  test('sends an allowed write to the runner with the body as a JSON string', () => {
-    const seen = []
-    const w = writeGuarded((args, input) => {
-      seen.push([args, input])
-      return { code: 0, stdout: '{}', stderr: '' }
-    }, TARGET)
-    w(writeArgs(put), put.body)
-    assert.deepEqual(seen, [[writeArgs(put), JSON.stringify(put.body)]])
-  })
-
-  test('passes the CI context to the fence, and forwards a body-less DELETE with no input', () => {
-    const seen = []
-    const w = writeGuarded((args, input) => {
-      seen.push([args, input])
-      return { code: 0, stdout: '{}', stderr: '' }
-    }, TARGET, CI_WITH_PR)
-    w(ciFile.args, ciFile.body)
-    w(ciMerge.args, ciMerge.body)
-    w(ciDelete.args, undefined)
-    assert.deepEqual(seen, [
-      [ciFile.args, JSON.stringify(ciFile.body)],
-      [ciMerge.args, JSON.stringify(ciMerge.body)],
-      [ciDelete.args, undefined],
-    ])
-  })
-
-  test('without a CI context every CI write is refused before the runner sees it', () => {
-    const seen = []
-    const w = writeGuarded((args) => seen.push(args), TARGET)
-    for (const c of Object.values(CI_WRITES)) assert.throws(() => w(c.args, c.body), /not an allowed write/)
-    assert.deepEqual(seen, [])
-  })
-
-  test('refuses anything else before the runner sees it', () => {
-    const seen = []
-    const w = writeGuarded((args) => seen.push(args), TARGET)
-    assert.throws(() => w(['api', 'repos/octo/widget'], undefined), /not an allowed write/)
-    assert.throws(() => w(writeArgs(patch), { archived: true }), /not an allowed write/)
-    assert.throws(() => w(['pr', 'merge', '1'], {}), /not an allowed write/)
-    assert.deepEqual(seen, [])
-  })
-})
-
-describe('the read guard and the write fence stay apart', () => {
-  test('isReadOnly refuses every write the plan can produce', () => {
-    for (const facts of Object.values(FIXTURES)) {
-      for (const op of buildWrites(TARGET, facts)) assert.equal(isReadOnly(writeArgs(op)), false)
-    }
-    assert.equal(isReadOnly(['api', '-X', 'PUT', 'repos/octo/widget/branches/main/protection', '--input', '-']), false)
-    assert.equal(isReadOnly(['api', '-X', 'PATCH', 'repos/octo/widget', '--input', '-']), false)
-  })
-
-  test('isAllowedWrite refuses every read call Check makes', () => {
-    const [put, patch] = buildWrites(TARGET, noProtection)
-    for (const args of ACCEPTED_READS) {
-      assert.equal(isAllowedWrite(args, put.body, TARGET), false, args.join(' '))
-      assert.equal(isAllowedWrite(args, patch.body, TARGET), false, args.join(' '))
-    }
-  })
-
-  test('isReadOnly refuses the five CI setup writes', () => {
-    for (const [name, w] of Object.entries(CI_WRITES)) assert.equal(isReadOnly(w.args), false, name)
-  })
-
-  test('isAllowedWrite refuses every read call Check makes, with a full CI context too', () => {
-    for (const args of ACCEPTED_READS) {
-      for (const w of Object.values(CI_WRITES)) {
-        assert.equal(isAllowedWrite(args, w.body, TARGET, CI_WITH_PR), false, args.join(' '))
-      }
-    }
-  })
-
-  test('guarded never forwards a second argument, so a read cannot carry a body', () => {
-    const seen = []
-    const call = guarded((...a) => {
-      seen.push(a)
-      return { code: 0, stdout: '{}', stderr: '' }
-    })
-    call(['api', 'user'], '{"x":1}')
-    assert.deepEqual(seen, [[['api', 'user']]])
-  })
-})
-
-// A clock that moves only when the code under test sleeps, so no test waits.
-function fakeClock() {
-  const clock = { t: 0, sleeps: [], now: () => clock.t, sleep: (ms) => { clock.sleeps.push(ms); clock.t += ms } }
-  return clock
-}
-const OPEN_PR_FIELDS = 'number,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,statusCheckRollup'
-
-// ---------------------------------------------------------------------------
-// runApply: plan mode and confirm mode against a stateful fake
-// ---------------------------------------------------------------------------
 describe('runApply', () => {
   const done = (name) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'SUCCESS' })
   const pr = (number, rollup, isDraft = false, extra = {}) => ({ number, isDraft, statusCheckRollup: rollup, ...extra })
@@ -2945,37 +1665,10 @@ describe('runApply', () => {
       labels: over.labels ?? [{ name: 'bug' }],
       tree: over.tree ?? ['src/a.js', 'src/a.test.js'],
       treeTruncated: over.treeTruncated ?? false,
-      // File contents by repo path, read through the contents API.
-      files: over.files ?? {},
-      contentsError: over.contentsError ?? null,
       failPut: over.failPut ?? null,
-      failPatch: over.failPatch ?? null,
-      // The CI setup PR's side of the repo (issue #554). `rollup` is a function
-      // of the fake time, so a check can start pending and turn green after a
-      // sleep. `fail` maps a route name to the response that route answers with.
-      ci: {
-        branchSha: over.ci?.branchSha ?? BASE_SHA,
-        branch: over.ci?.branch ?? false,
-        file: over.ci?.file ?? null,
-        pr: over.ci?.pr ?? null,
-        rollup: over.ci?.rollup ?? ((t) => (t >= 60000 ? [done('tests')] : [pending('tests')])),
-        prFiles: over.ci?.prFiles ?? null,
-        shaFiles: over.ci?.shaFiles ?? {},
-        openOthers: over.ci?.openOthers ?? [],
-        listOverride: over.ci?.listOverride ?? null,
-        nextPr: 20,
-        openSha: over.ci?.openSha ?? PR_SHA,
-        fail: over.ci?.fail ?? {},
-      },
-      clock: over.clock ?? fakeClock(),
       calls: [],
       writes: [],
     }
-    const ci = state.ci
-    // The CI PR as `gh pr list` shows it, at the fake's current time.
-    const listedCiPr = () => (ci.pr ? { ...ci.pr, statusCheckRollup: ci.rollup(state.clock.now(), ci) } : null)
-    const ciFileText = (ref) => (ci.shaFiles[ref] !== undefined ? ci.shaFiles[ref] : ci.file)
-    const contentsOk = (text) => ok({ type: 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') })
     const repoPath = 'repos/octo/widget'
     const protPath = `${repoPath}/branches/main/protection`
 
@@ -2993,110 +1686,10 @@ describe('runApply', () => {
         return state.protection ? ok(state.protection) : fail(404, 'Branch not protected')
       }
       if (key === `pr list --repo ${repoPath.slice(6)} --state all --limit 10 --json number,isDraft,state,headRefName,statusCheckRollup`) {
-        return ok(ci.pr ? [...state.prs, listedCiPr()] : state.prs)
-      }
-      if (key === `pr list --repo ${repoPath.slice(6)} --state open --limit 100 --json ${OPEN_PR_FIELDS}`) {
-        if (ci.fail.openList) return ci.fail.openList
-        if (ci.listOverride) return ok(ci.listOverride(state.clock.now()))
-        const open = ci.pr && ci.pr.state === 'OPEN' ? [listedCiPr()] : []
-        return ok([...open, ...ci.openOthers])
-      }
-      if (key === `api ${repoPath}/branches/main`) {
-        return ci.fail.branchRead ?? ok({ name: 'main', commit: { sha: ci.branchSha } })
-      }
-      if (key === `api ${repoPath}/git/ref/heads/${CI_BRANCH}`) {
-        if (ci.fail.refRead) return ci.fail.refRead
-        return ci.branch ? ok({ ref: `refs/heads/${CI_BRANCH}`, object: { sha: ci.branchSha } }) : fail(404, 'Not Found')
-      }
-      if (key === `api ${repoPath}/contents/${CI_FILE}?ref=${encodeURIComponent(CI_BRANCH)}`) {
-        if (ci.fail.branchFile) return ci.fail.branchFile
-        return ci.branch && ci.file !== null ? contentsOk(ci.file) : fail(404, 'Not Found')
-      }
-      const byRef = key.match(new RegExp(`^api ${repoPath}/contents/${CI_FILE.replaceAll('.', '\\.')}\\?ref=([0-9a-f]{40})$`))
-      if (byRef) {
-        if (ci.fail.shaFile) return ci.fail.shaFile
-        const text = ciFileText(byRef[1])
-        return text === null ? fail(404, 'Not Found') : contentsOk(text)
-      }
-      const prFiles = key.match(/^api repos\/octo\/widget\/pulls\/(\d+)\/files$/)
-      if (prFiles) {
-        if (ci.fail.prFiles) return ci.fail.prFiles
-        return ok(ci.prFiles ?? [{ filename: CI_FILE, status: 'added' }])
-      }
-      if (key === `api -X POST ${repoPath}/labels --input -`) {
-        const b = JSON.parse(input)
-        state.writes.push({ method: 'POST', path: `${repoPath}/labels`, body: b })
-        if (ci.fail.label) return ci.fail.label
-        state.labels = [...state.labels, b]
-        return ok(b)
-      }
-      const labelPatch = key.match(/^api -X PATCH repos\/octo\/widget\/labels\/(.+) --input -$/)
-      if (labelPatch) {
-        const b = JSON.parse(input)
-        const name = decodeURIComponent(labelPatch[1])
-        state.writes.push({ method: 'PATCH', path: `${repoPath}/labels/${labelPatch[1]}`, body: b })
-        if (ci.fail.label) return ci.fail.label
-        state.labels = state.labels.map((l) => (l.name === name ? { ...l, ...b } : l))
-        return ok(b)
-      }
-      if (key === `api -X POST ${repoPath}/git/refs --input -`) {
-        state.writes.push({ method: 'POST', path: `${repoPath}/git/refs`, body: JSON.parse(input) })
-        if (ci.fail.refCreate) return ci.fail.refCreate
-        ci.branch = true
-        return ok({ ref: JSON.parse(input).ref })
-      }
-      if (key === `api -X PUT ${repoPath}/contents/${CI_FILE} --input -`) {
-        const b = JSON.parse(input)
-        state.writes.push({ method: 'PUT', path: `${repoPath}/contents/${CI_FILE}`, body: b })
-        if (ci.fail.filePut) return ci.fail.filePut
-        ci.file = Buffer.from(b.content, 'base64').toString('utf8')
-        return ok({ content: { path: CI_FILE } })
-      }
-      if (key === `api -X POST ${repoPath}/pulls --input -`) {
-        const b = JSON.parse(input)
-        state.writes.push({ method: 'POST', path: `${repoPath}/pulls`, body: b })
-        if (ci.fail.prOpen) return ci.fail.prOpen
-        ci.pr = {
-          number: ci.nextPr,
-          headRefName: CI_BRANCH,
-          headRefOid: ci.openSha,
-          baseRefName: b.base,
-          isDraft: b.draft,
-          isCrossRepository: false,
-          state: 'OPEN',
-        }
-        // The sha in the open response is deliberately not the head the polls report.
-        return ok({ number: ci.pr.number, state: 'open', head: { sha: STALE_SHA } })
-      }
-      const merge = key.match(/^api -X PUT repos\/octo\/widget\/pulls\/(\d+)\/merge --input -$/)
-      if (merge) {
-        const b = JSON.parse(input)
-        state.writes.push({ method: 'PUT', path: `${repoPath}/pulls/${merge[1]}/merge`, body: b })
-        if (ci.fail.merge) return ci.fail.merge
-        // GitHub refuses a merge whose pinned sha is not the head, and a squash
-        // merge while the setting is off.
-        if (!ci.pr || b.sha !== ci.pr.headRefOid) return fail(409, 'Head branch was modified. Review and try the merge again.')
-        if (!state.repo.allow_squash_merge) return fail(405, 'Squash merges are not allowed on this repository.')
-        ci.pr = { ...ci.pr, state: 'MERGED' }
-        // A merge into another base does not put the file on the default branch.
-        if (ci.pr.baseRefName === 'main') state.tree = [...state.tree, CI_FILE]
-        return ok({ merged: true })
-      }
-      if (key === `api -X DELETE ${repoPath}/git/refs/heads/${CI_BRANCH}`) {
-        state.writes.push({ method: 'DELETE', path: `${repoPath}/git/refs/heads/${CI_BRANCH}` })
-        if (ci.fail.refDelete) return ci.fail.refDelete
-        ci.branch = false
-        return { code: 0, stdout: '', stderr: '' }
+        return ok(state.prs)
       }
       if (key === `api ${repoPath}/git/trees/main?recursive=1`) {
         return ok({ tree: state.tree.map((path) => ({ path, type: 'blob' })), truncated: state.treeTruncated })
-      }
-      const contents = key.match(/^api repos\/octo\/widget\/contents\/(.+)\?ref=main$/)
-      if (contents) {
-        if (state.contentsError) return state.contentsError
-        const text = state.files[contents[1]]
-        if (text === undefined) return fail(404, 'Not Found')
-        return ok({ type: 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') })
       }
       if (key === `api --paginate --slurp ${repoPath}/labels?per_page=100`) return ok([state.labels])
       if (key === `api -X PUT ${protPath} --input -`) {
@@ -3122,22 +1715,12 @@ describe('runApply', () => {
         }
         return ok(state.protection)
       }
-      if (key === `api -X PATCH ${repoPath} --input -`) {
-        state.writes.push({ method: 'PATCH', path: repoPath, body: JSON.parse(input) })
-        if (state.failPatch) return state.failPatch
-        Object.assign(state.repo, JSON.parse(input))
-        return ok(state.repo)
-      }
       throw new Error(`unexpected gh call: ${key}`)
     }
-    return { run, state, clock: state.clock }
+    return { run, state }
   }
 
   const tokenOf = (text) => text.match(/^confirm token: ([0-9a-f]{12})$/m)?.[1]
-  const apply = (fake, ...argv) => runApply(fake.run, argv, fake.clock)
-  // A repo whose six labels exist: what is left to write is only what a test sets up.
-  const labeledFake = (over = {}) => makeFake({ labels: LABELS, ...over })
-
   // A fully set up repo, as the fake reports it.
   const SET_UP_PROTECTION = {
     required_status_checks: { strict: false, contexts: ['Unit tests'], checks: [{ context: 'Unit tests', app_id: null }] },
@@ -3161,7 +1744,7 @@ describe('runApply', () => {
         read: () => disk.raw,
         write: (path, content) => { disk.raw = content },
       } }
-      const invoke = (...args) => runApply(fake.run, ['widget', ...args], fake.clock, state)
+      const invoke = (...args) => runApply(fake.run, ['widget', ...args], state)
       return { fake, disk, state, invoke }
     }
 
@@ -3263,7 +1846,7 @@ describe('runApply', () => {
     const refused = (name, make, argv, pattern) => {
       test(`refuses ${name} and writes nothing`, () => {
         const fake = make()
-        const { code, text } = runApply(fake.run, argv, undefined, {local: {read: () => null}, stateDir: '/state'})
+        const { code, text } = runApply(fake.run, argv, {local: {read: () => null}, stateDir: '/state'})
         assert.equal(code, 2)
         assert.match(text, pattern)
         assert.deepEqual(fake.state.writes, [])
@@ -3305,7 +1888,7 @@ describe('runApply', () => {
 
       test('a PUT in the plan is refused in plan mode: no token, nothing written', () => {
         const fake = makeFake({ protection: incomplete, repo: { allow_auto_merge: true, allow_squash_merge: true } })
-        const { code, text } = runApply(fake.run, ['widget'], undefined, {local: {read: () => null}, stateDir: '/state'})
+        const { code, text } = runApply(fake.run, ['widget'], {local: {read: () => null}, stateDir: '/state'})
         assert.equal(code, 2)
         assert.match(text, /requires signed commits/)
         assert.equal(tokenOf(text), undefined)
@@ -3316,7 +1899,7 @@ describe('runApply', () => {
 
       test('a PUT in the plan is refused with any --confirm token, and nothing is written', () => {
         const fake = makeFake({ protection: incomplete, repo: { allow_auto_merge: true, allow_squash_merge: true } })
-        const { code, text } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'], undefined, {local: {read: () => null}, stateDir: '/state'})
+        const { code, text } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'], {local: {read: () => null}, stateDir: '/state'})
         assert.equal(code, 2)
         assert.match(text, /requires signed commits/)
         assert.deepEqual(fake.state.writes, [])
@@ -3344,7 +1927,7 @@ describe('runApply', () => {
 
     test('a read error exits 1 and writes nothing', () => {
       const fake = makeFake({ protectionError: fail(500, 'Server Error') })
-      const { code, text } = runApply(fake.run, ['widget'], undefined, {local: {read: () => null}, stateDir: '/state'})
+      const { code, text } = runApply(fake.run, ['widget'], {local: {read: () => null}, stateDir: '/state'})
       assert.equal(code, 1)
       assert.match(text, /Server Error/)
       assert.deepEqual(fake.state.writes, [])
@@ -3352,7 +1935,7 @@ describe('runApply', () => {
 
     test('a refusal with --confirm still writes nothing', () => {
       const fake = makeFake({ repo: { archived: true } })
-      const { code } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'], undefined, {local: {read: () => null}, stateDir: '/state'})
+      const { code } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'], {local: {read: () => null}, stateDir: '/state'})
       assert.equal(code, 2)
       assert.deepEqual(fake.state.writes, [])
     })
@@ -4190,7 +2773,7 @@ describe('config dirs', () => {
 test('local protection preserves CI, removes the verdict and skips repo setup', () => {
   const target = { repo: 'me/demo', branch: 'main' }
   const facts = baseFacts({
-    profile: 'local', defaultBranch: 'main', pipelineLabels: true,
+    defaultBranch: 'main', pipelineLabels: true,
     allowAutoMerge: false, allowSquashMerge: false,
     protection: { ...PROTECTED, requiredChecks: ['lint', 'orchestrai/review'] },
     ciChecks: ['tests', 'orchestrai/review'],
@@ -4198,13 +2781,15 @@ test('local protection preserves CI, removes the verdict and skips repo setup', 
   const writes = buildWrites(target, facts)
   assert.deepEqual(writes.map(op => op.method), ['PUT'])
   assert.deepEqual(writes[0].body.required_status_checks.contexts, ['lint'])
-  assert.deepEqual(planChanges(facts).changes, ['stop requiring: orchestrai/review'])
-  const migrated = { ...facts, protection: { ...PROTECTED, requiredChecks: ['lint'] } }
+  assert.deepEqual(planChanges({ ...facts, profile: 'local' }).changes, ['stop requiring: orchestrai/review'])
+  const migrated = { ...facts, profile: 'local', protection: { ...PROTECTED, requiredChecks: ['lint'] } }
   assert.deepEqual(buildWrites(target, migrated), [])
   assert.equal(evaluate(migrated).state, 'set up')
+  const verdictOnly = { ...facts, protection: { ...PROTECTED, requiredChecks: ['orchestrai/review'] } }
+  assert.deepEqual(buildWrites(target, verdictOnly)[0].body.required_status_checks.contexts, [])
   const fresh = { ...facts, protection: { kind: 'none' } }
   assert.deepEqual(buildWrites(target, fresh)[0].body.required_status_checks.contexts, ['tests'])
-  const ready = { ...facts, ...NO_CI }
+  const ready = { ...facts, profile: 'local', ...NO_CI }
   assert.deepEqual(buildWrites(target, ready), [])
   assert.equal(evaluate(ready).state, 'set up')
   for (const change of [{ protection: { kind: 'none' } }, { protection: { kind: 'unavailable' } },
