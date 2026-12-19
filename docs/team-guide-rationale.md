@@ -1,5 +1,7 @@
 # Team guide rationale
 
+> **Historical.** See the [current operating model](architecture/operating-model.md).
+
 Evidence and rationale relocated from `.claude/team-guide.md` and
 `.claude/process-core.md`. The operative rules live there; this file holds
 the why and the numbers. Organized by source section, each chunk headed by

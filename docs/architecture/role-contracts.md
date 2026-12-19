@@ -1,5 +1,7 @@
 # Role contracts
 
+> **Historical.** See the [current operating model](operating-model.md).
+
 Host-neutral role definitions for the orchestrator team. Each role's job
 description and report contract, with no host tool names, no frontmatter
 syntax, and no model names. The host-specific binding (which tools, which

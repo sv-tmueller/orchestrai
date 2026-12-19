@@ -31,7 +31,7 @@ test('only a complete unambiguous policy opens', () => {
 })
 
 const repository = { ...info, html_url: 'https://github.com/Octo/Game', default_branch: 'main',
-  private: false, allow_auto_merge: false, allow_squash_merge: true }
+  private: false, allow_auto_merge: false, allow_squash_merge: false }
 const protection = { required_status_checks: null, required_pull_request_reviews: {
   required_approving_review_count: 0, require_code_owner_reviews: false, require_last_push_approval: false },
   allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false }, enforce_admins: { enabled: true } }
@@ -61,16 +61,24 @@ test('only the policy profile determines enforced writes', t => {
   writeFileSync(join(state, 'organization-repos.json'), JSON.stringify({ repos: [entry.name] }))
   writeFileSync(join(state, 'sessions/fake.json'), JSON.stringify({ [entry.name]: { repoClass: 'organization' } }))
   const options = { expectedRepo, profile: 'local', repoClass: 'organization', sessionId: 'fake', stateDir: state }
-  for (const [profile, decision] of [['local', 'allow'], ['full', 'deny']]) {
-    const session = policy.openGuardSession({ ...options, run: runner(), policyText: JSON.stringify({ repos: [{ ...entry, profile }] }) })
-    const answer = session.decide(write, { repoClass: 'organization', enforceList: [] })
-    assert.equal(answer.enforced, true)
-    assert.equal(answer.decision, decision)
-    assert.equal(session.profile, profile)
-    for (const bad of [null, {}, { ...protection, required_status_checks: undefined }, { ...protection, allow_deletions: {} }, { ...protection, required_pull_request_reviews: {} }]) {
-      assert.throws(() => policy.openGuardSession({ ...options, policyText: JSON.stringify({ repos: [{ ...entry, profile }] }),
-        run: runner({ 'repos/Octo/Game/branches/main/protection': bad }) }))
-    }
+  const session = policy.openGuardSession({ ...options, run: runner(), policyText })
+  const decide = () => session.decide(write, { repoClass: 'organization', enforceList: [] })
+  const answer = decide()
+  assert.equal(answer.enforced, true)
+  assert.equal(answer.decision, 'allow')
+  assert.equal(session.profile, 'local')
+  assert.match(session.compareMark(false), /missing machine mark/i)
+  assert.deepEqual(decide(), answer)
+  assert.equal(session.compareMark(true), null)
+  assert.deepEqual(decide(), answer)
+  const unenrolled = policy.openGuardSession({ ...options, run: runner(), policyText: '{"repos":[]}' })
+  assert.equal(unenrolled.compareMark(true), null)
+  assert.equal(unenrolled.compareMark(false), null)
+  assert.equal(unenrolled.decide(write).enforced, false)
+  for (const bad of [null, {}, { ...protection, required_status_checks: undefined },
+    { ...protection, allow_deletions: {} }, { ...protection, required_pull_request_reviews: {} }]) {
+    assert.throws(() => policy.openGuardSession({ ...options, policyText,
+      run: runner({ 'repos/Octo/Game/branches/main/protection': bad }) }))
   }
   assert.throws(() => policy.openGuardSession({ ...options, policyText, run: runner({ 'repos/octo/game': null }) }))
 })
@@ -89,12 +97,22 @@ test('startup checks the trusted target, GitHub origin, owner and default branch
   assert.equal(session.decide(write).rule, 'organization')
 })
 
-test('full profile accepts complete evidence and rejects incomplete supporting reads', () => {
-  const full = JSON.stringify({ repos: [{ ...entry, profile: 'full' }] })
-  const setup = { 'repos/octo/game': { ...repository, allow_auto_merge: true } }
-  const open = changes => policy.openGuardSession({ policyText: full, expectedRepo, run: runner({ ...setup, ...changes }) })
+test('obsolete full entries stop startup before any remote reads', () => {
+  const old = { id: 43, name: 'octo/other', profile: 'full' }
+  const guidance = /full.*obsolete.*identity.*name.*owner.*id.*local/i
+  for (const repos of [[old], [entry, old], [old, entry]]) {
+    const text = JSON.stringify({ repos })
+    let calls = 0
+    const run = args => { calls++; return runner()(args) }
+    assert.throws(() => policy.parsePolicy(text), guidance)
+    assert.throws(() => policy.openGuardSession({ policyText: text, expectedRepo, run }), guidance)
+    assert.equal(calls, 0)
+  }
+})
+
+test('incomplete supporting reads cannot open a local session', () => {
+  const open = changes => policy.openGuardSession({ policyText, expectedRepo, run: runner(changes) })
   assert.equal(open({}).decide(write).decision, 'allow')
-  assert.match(open({}).compareMark(true), /full/)
   for (const changes of [{ pr: [{}] }, { 'repos/Octo/Game/git/trees/main?recursive=1': {} },
     { 'repos/Octo/Game/git/trees/main?recursive=1': { tree: [], truncated: true } },
     { 'repos/Octo/Game/labels?per_page=100': [] },
@@ -109,15 +127,11 @@ test('duplicate JSON fields cannot erase enrollment or replace the profile', () 
 
 test('incomplete PR and tree evidence cannot open an enrolled session', () => {
   const pr = { number: 1, isDraft: false, state: 'OPEN', headRefName: 'work', statusCheckRollup: [] }
-  for (const profile of ['full', 'local']) {
-    const text = JSON.stringify({ repos: [{ ...entry, profile }] })
-    for (const changes of [{ pr: [{ ...pr, headRefName: 1 }] },
-      { pr: [{ ...pr, statusCheckRollup: [{ name: 'tests', status: '' }] }] },
-      { pr: [{ ...pr, statusCheckRollup: [{ context: 'tests', state: '' }] }] },
-      { pr: [{ ...pr, statusCheckRollup: [{ name: 'tests', status: 'COMPLETED', conclusion: '' }] }] },
-      { 'repos/Octo/Game/git/trees/main?recursive=1': { tree: [{ type: 'blob', path: '' }], truncated: false } }]) {
-      assert.throws(() => policy.openGuardSession({ policyText: text, expectedRepo,
-        run: runner({ 'repos/octo/game': { ...repository, allow_auto_merge: true }, ...changes }) }))
-    }
+  for (const changes of [{ pr: [{ ...pr, headRefName: 1 }] },
+    { pr: [{ ...pr, statusCheckRollup: [{ name: 'tests', status: '' }] }] },
+    { pr: [{ ...pr, statusCheckRollup: [{ context: 'tests', state: '' }] }] },
+    { pr: [{ ...pr, statusCheckRollup: [{ name: 'tests', status: 'COMPLETED', conclusion: '' }] }] },
+    { 'repos/Octo/Game/git/trees/main?recursive=1': { tree: [{ type: 'blob', path: '' }], truncated: false } }]) {
+    assert.throws(() => policy.openGuardSession({ policyText, expectedRepo, run: runner(changes) }))
   }
 })

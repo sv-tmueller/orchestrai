@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join, dirname } from 'node:path'
 
@@ -47,9 +47,45 @@ test('the shortcut needs approval of the exact edit before implementation', () =
   assert.match(agents, /wait for approval/i)
 })
 
-test('inbox closure and legacy routing require explicit requests', () => {
+test('local advisor owns entry and inbox stays explicit', () => {
+  const opening = agents.split('## Local flow')[0].replace(/\s+/g, ' ')
+  assert.match(opening, /Claude Code[^.]*tm-advisor/)
+  assert.match(opening, /Codex[^.]*tm-advisor/)
+  assert.doesNotMatch(opening, /issue workflow|issue pipeline|process-core|team-guide/i)
+  assert.match(agents, /only when Thomas requests inbox triage/)
   assert.match(agents, /confirm before closing/i)
-  assert.match(agents, /explicitly requests the issue workflow/i)
+})
+
+test('retirement milestone names the ordered stages', () => {
+  const milestone = readFileSync(join(root, 'docs', 'milestone.md'), 'utf8')
+  assert.match(milestone.split('## Done means')[0], /Try[^.]*Claude Code and Codex/i)
+  assert.match(milestone, /^## Done means$/m)
+  const plans = milestone.split('## Plans')[1]
+  assert.ok(plans)
+  assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
+    'Advisor (kept)', 'Guard (kept)', 'Guard readers (kept)',
+    'Dispatch removal (kept)', 'Docs and release checks (running)',
+  ])
+})
+
+test('the plugin tree contains only the five local skills', () => {
+  const skills = join(root, '.claude', 'skills')
+  const names = readdirSync(skills, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
+  assert.deepEqual(names, ['tm-advisor', 'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-security-audit'])
+  for (const name of names) {
+    assert.ok(existsSync(join(skills, name, 'SKILL.md')), name)
+    assert.ok(!existsSync(join(skills, name, 'SKILL.hermes.md')), name)
+  }
+  for (const path of ['.claude/agents', '.claude/adapters', 'scripts/seat-stall-probe.mjs']) {
+    assert.ok(!existsSync(join(root, path)), path)
+  }
+})
+
+test('the retired project guides are absent', () => {
+  for (const path of ['.claude/process-core.md', '.claude/team-guide.md']) {
+    assert.ok(!existsSync(join(root, path)), path)
+  }
 })
 
 test('AGENTS.md Guardrails states the payment rule for a file with a line-cap test', () => {
@@ -57,7 +93,7 @@ test('AGENTS.md Guardrails states the payment rule for a file with a line-cap te
   assert.ok(m, 'AGENTS.md has no "## Guardrails" heading')
   const rule = m[1].replace(/\s+/g, ' ')
   for (const part of [
-    'line-cap test',
+    'line-cap test (today the advisor skill)',
     '`Pays with:`',
     'deletes',
     'script',
@@ -92,4 +128,44 @@ test('personal setup preserves repo rules and scopes the guard to the machine', 
 test('the local release uses one checked milestone PR and a merge commit', () => {
   assert.match(readme, /one milestone PR/i)
   assert.match(readme, /merge commit/i)
+})
+
+test('both manifests advertise the same local plugin', () => {
+  const market = JSON.parse(readFileSync(join(root, '.claude-plugin/marketplace.json'), 'utf8'))
+  const plugin = JSON.parse(readFileSync(join(root, '.claude/.claude-plugin/plugin.json'), 'utf8'))
+  assert.equal(market.name, 'orchestrai')
+  assert.equal(market.renames['sv-tmueller'], 'orchestrai')
+  assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [['orchestrai', './.claude']])
+  assert.equal(plugin.name, 'orchestrai')
+  for (const { description } of [market, market.plugins[0], plugin]) {
+    assert.match(description, /local/i)
+    assert.doesNotMatch(description, /role agents|orchestrator team/i)
+  }
+})
+
+test('README advertises both advisor entry points and five local skills', () => {
+  for (const text of [
+    '/orchestrai:tm-advisor', 'orchestrai:tm-advisor',
+    'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-security-audit',
+    '.claude/tools/token-usage.mjs', '--session',
+  ]) assert.ok(readme.includes(text), text)
+  assert.match(readme, /Codex[^.]*`orchestrai:tm-advisor`/)
+  assert.match(readme, /blank[^.]*idea[^.]*resume/i)
+})
+
+test('setup covers the manual route, inbox and local guard limits', () => {
+  for (const pattern of [
+    /prohibit[^.]*advisor[^.]*AGENTS\.md/i,
+    /@AGENTS\.md/, /integration branch `next`/i, /docs\/milestone\.md/,
+    /verify[^.]*remote next/i, /separate[^.]*exact list/i,
+    /check <owner>\/<repo>|check protection/i,
+    /apply <owner>\/<repo>`/, /owner[^.]*confirm/i,
+    /trusted[^.]*`full`/i, /private repo[^.]*protection/i,
+  ]) assert.match(setup.replace(/\s+/g, ' '), pattern)
+})
+
+test('README and setup give only local workflow guidance', () => {
+  for (const doc of [readme, setup]) {
+    assert.doesNotMatch(doc, /legacy issue workflow|tm-kickoff|hermes|\/tm-advisor file|gh issue create|\bcreate[s]? (?:the )?six labels\b/i)
+  }
 })

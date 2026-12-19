@@ -13,9 +13,9 @@ on:
     branches: [main]
 
 # No paths-ignore: the markdown here is test input, not inert prose.
-# .claude/workflows/__tests__/effort-policy.test.mjs reads .claude/agents/*.md
-# frontmatter, so a docs/** or **.md skip would let a PR that breaks that
-# suite (for example editing architect.md's model pin) skip CI entirely.
+# .claude/workflows/__tests__/light-flow-text.test.mjs reads the advisor's SKILL.md.
+# A docs/** or **.md skip would let a PR that breaks its approval rules
+# skip CI entirely.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

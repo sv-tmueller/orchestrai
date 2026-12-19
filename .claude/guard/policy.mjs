@@ -27,6 +27,12 @@ export function parsePolicy(text) {
   // so every extra colon marks a field lost during parsing.
   if (text.split(':').length - 1 !== 1 + ids.size * 3) throw new Error('duplicate policy field')
 
+  for (const entry of ids.values()) {
+    if (entry.profile === 'full') {
+      throw new Error(`The full profile for ${entry.name} is obsolete. Verify repository identity (name, owner and ID) and explicitly select local in the trusted policy.`)
+    }
+  }
+
   return info => {
     if (!validId(info?.id) || !validName(info.full_name) || typeof info.archived !== 'boolean' ||
         !['Organization', 'User'].includes(info.owner?.type) ||
@@ -69,10 +75,7 @@ export function openGuardSession({ policyText, expectedRepo, run }) {
   let repoClass = info.owner.type === 'Organization' ? 'organization' : 'personal-not-set-up'
   if (entry) {
     if (read(call, 'user')?.login?.toLowerCase() !== info.owner.login.toLowerCase()) throw new Error('unverified personal owner')
-    if (entry.profile === 'full' && [info.allow_auto_merge, info.allow_squash_merge].some(v => typeof v !== 'boolean')) {
-      throw new Error('incomplete merge settings')
-    }
-    const settings = gatherFacts(call, info, repo, { local: entry.profile === 'local', verified: true })
+    const settings = gatherFacts(call, info, repo, { verified: true })
     if (settings.protection.kind !== 'present') throw new Error('cannot verify branch protection')
     if (evaluate(settings).state === 'set up') repoClass = 'personal-set-up'
   }
@@ -81,8 +84,7 @@ export function openGuardSession({ policyText, expectedRepo, run }) {
   return Object.freeze({
     repo, profile,
     compareMark(marked) {
-      const preference = marked ? 'local' : 'full'
-      return entry && preference !== profile ? `CLI mark selects ${preference}; policy requires ${profile}` : null
+      return entry && !marked ? `Missing machine mark for ${repo}` : null
     },
     decide(request) {
       return decide({ tool: request?.tool, input: request?.input }, facts)

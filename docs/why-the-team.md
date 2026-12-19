@@ -1,5 +1,7 @@
 # Why a team instead of plan-and-execute
 
+> **Historical.** See the [current operating model](architecture/operating-model.md).
+
 The question this doc answers: what does the orchestration team buy over
 asking an LLM to just plan and execute a task in one pass? This is not new
 benchmarking. It collects what this repo has already measured or reasoned

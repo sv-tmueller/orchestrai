@@ -26,7 +26,10 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { nodeLocal, collectConfigDirs, renderConfigDirs } from '../../skills/tm-repo-guard/repo-guard.mjs'
+import { collect, nodeLocal, collectConfigDirs, renderConfigDirs } from '../../skills/tm-repo-guard/repo-guard.mjs'
+
+import { lookupRepoClass } from '../../guard/repo-class.mjs'
+import { nodeStateLocal } from '../../guard/repo-state.mjs'
 
 const { isDir, real, read } = nodeLocal()
 
@@ -173,4 +176,46 @@ describe('Check on a real disk is read-only', () => {
     assert.ok(!text.includes('sk-invented'))
     assert.equal(result.failed, true)
   })
+})
+
+test('Check and lookup see the same mark on disk', () => {
+  const stateDir = mkdtempSync(join(base, 'mark-'))
+  const repo = 'octo/widget'
+  const info = {
+    full_name: repo, html_url: `https://github.com/${repo}`, default_branch: 'main',
+    owner: { login: 'octo', type: 'User' }, archived: false,
+    allow_auto_merge: true, allow_squash_merge: true,
+  }
+  const answers = {
+    'api user': { login: 'octo' },
+    'api --paginate --slurp user/repos?affiliation=owner&per_page=100': [[info]],
+    [`api repos/${repo}`]: info,
+    [`api repos/${repo}/branches/main/protection`]: {
+      required_status_checks: null,
+      required_pull_request_reviews: { required_approving_review_count: 0 },
+      allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false }, enforce_admins: { enabled: true },
+    },
+    [`api repos/${repo}/git/trees/main?recursive=1`]: { tree: [], truncated: false },
+    [`api --paginate --slurp repos/${repo}/labels?per_page=100`]: [[]],
+    [`pr list --repo ${repo} --state all --limit 10 --json number,isDraft,state,headRefName,statusCheckRollup`]: [],
+  }
+  const run = args => {
+    const key = args.join(' ')
+    if (key === '--version') return { code: 0, stdout: 'gh version 2.60.0', stderr: '' }
+    assert.ok(Object.hasOwn(answers, key), key)
+    return { code: 0, stdout: JSON.stringify(answers[key]), stderr: '' }
+  }
+  const local = {
+    ...nodeStateLocal(),
+    git: ([, , ...args]) => ({ code: 0, stdout: args.length === 1 ? 'origin' : info.html_url, stderr: '' }),
+  }
+  const mark = join(stateDir, 'local-repos.json')
+  for (const marked of [false, true]) {
+    if (marked) writeFileSync(mark, JSON.stringify({ repos: [repo.toUpperCase()] }))
+    const [entry] = collect(run, { stateDir, local }).entries
+    const got = lookupRepoClass({ folder: base, stateDir, local, run })
+    assert.equal(entry.marked, marked)
+    assert.equal(entry.result.state, marked ? 'set up' : 'not set up')
+    assert.equal(got.repoClass, marked ? 'personal-set-up' : 'personal-not-set-up')
+  }
 })

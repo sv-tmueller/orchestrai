@@ -175,13 +175,19 @@ test('tm-security-audit: SKILL.md is upstream plus the three orchestrai changes'
 //   sed -n '/orchestrai header: begin/,/orchestrai header: end/p' SKILL.md | sha256sum
 // An edit to the header needs this digest updated on purpose, in the same
 // commit, after a person has read the edit.
-const HEADER_SHA256 = 'c03bb937397b00d0fd95dd1c9245430a82d7851b9825bb471f76c05e896058ef';
+const HEADER_SHA256 = '1971aa9dc0085f6ad0abeccc4fdf2962b24e0a48d0bae345b1bcef65f8e04920';
 
 const skillText = () => readFileSync(join(skillDir, 'SKILL.md'), 'utf8');
 
 test('tm-security-audit: SKILL.md header block matches its recorded digest', () => {
   const digest = createHash('sha256').update(headerBlock(skillText())).digest('hex');
   assert.equal(digest, HEADER_SHA256);
+});
+
+test('tm-security-audit: the orchestrai header has no retired guide or role references', () => {
+  const header = headerBlock(skillText());
+  assert.doesNotMatch(header, /team-guide\.md|process-core\.md/);
+  assert.doesNotMatch(header, /architect, developer, reviewer|fact-checker|docs-writer|perf-investigator/);
 });
 
 // Where the header sits: the begin marker line right after the frontmatter's

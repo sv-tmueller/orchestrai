@@ -1,5 +1,7 @@
 # Agent team architecture
 
+> **Historical.** See the [current operating model](architecture/operating-model.md).
+
 How the orchestrator team actually runs. The operating rules live in
 `.claude/team-guide.md` and the neutral core, `.claude/process-core.md`;
 this doc adds the picture. The flow itself (review gate, merge gate, resume)

@@ -1,5 +1,7 @@
 # Hermes adapter
 
+> **Historical.** See the [current operating model](operating-model.md).
+
 The Hermes adapter implements the adapter interface (spawn, detectFailure,
 retry) for the Hermes Agent host. It lets the orchestrator team run on
 Hermes with GLM-5-3 and deepseek-v41-flash (or any configured model)
