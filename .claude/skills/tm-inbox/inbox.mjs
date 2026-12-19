@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseGitHubRemote } from '../../guard/repo-class.mjs'
 
+import { resolveIntegration } from '../../tools/integration-branch.mjs'
+
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 function requireThat(ok, message) {
   if (!ok) throw new Error(message)
@@ -19,6 +21,44 @@ function gh(path, pages, write) {
   requireThat(Array.isArray(result) && result.every(Array.isArray), 'Incomplete pages')
   return result.flat()
 }
+const shaOK = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value) && /[^0]/.test(value)
+const sameIntegration = (a, b) => a?.branch === b.branch && a?.sha === b.sha
+const branchNameOK = name => typeof name === 'string' && name !== '@' && !name.endsWith('.') &&
+  !/[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{/.test(name) &&
+  name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))
+
+export function readIntegration(api, base) {
+  const rows = api(base + '/branches?per_page=100', true)
+  requireThat(Array.isArray(rows) && rows.every(row => branchNameOK(row?.name) && shaOK(row.commit?.sha)) &&
+    new Set(rows.map(row => row.name)).size === rows.length, 'Invalid integration branch listing')
+  const candidates = rows.filter(row => row.name === 'next' || row.name === 'dev')
+    .map(row => ({ref:'refs/heads/' + row.name,sha:row.commit.sha}))
+  const integration = resolveIntegration(candidates, sha => {
+    const commit = api(base + '/git/commits/' + sha)
+    requireThat(commit?.sha === sha && shaOK(commit.tree?.sha), 'Invalid integration commit')
+    const tree = api(base + '/git/trees/' + commit.tree.sha)
+    requireThat(tree?.sha === commit.tree.sha && tree.truncated === false && Array.isArray(tree.tree) &&
+      tree.tree.every(entry => typeof entry?.path === 'string' && entry.path && !entry.path.includes('/')),
+      'Incomplete integration tree')
+    const entries = tree.tree.filter(entry => entry.path === 'AGENTS.md')
+    requireThat(entries.length === 1, 'Expected one root AGENTS.md')
+    const [{mode,type,sha:blobSha,size}] = entries
+    requireThat((mode === '100644' || mode === '100755') && type === 'blob' &&
+      shaOK(blobSha) && Number.isSafeInteger(size) && size >= 0, 'Invalid root AGENTS.md entry')
+    const blob = api(base + '/git/blobs/' + blobSha)
+    requireThat(blob?.sha === blobSha && blob.size === size && blob.encoding === 'base64' &&
+      typeof blob.content === 'string', 'Invalid AGENTS.md blob')
+    const content = blob.content.replace(/[\r\n]/g, '')
+    const bytes = Buffer.from(content,'base64')
+    requireThat(bytes.length === size && bytes.toString('base64') === content, 'Invalid AGENTS.md blob bytes')
+    return {mode,bytes}
+  })
+  const live = api(base + '/git/ref/heads/' + integration.branch)
+  requireThat(live?.ref === 'refs/heads/' + integration.branch && live.object?.type === 'commit' &&
+    live.object.sha === integration.sha, 'Integration head changed during verification')
+  return integration
+}
+
 export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} = {}) {
   const git = (...args) => execFileSync('git', args, {cwd, encoding:'utf8'}).trimEnd()
   const destinations = [[], ['--push']].flatMap(flags => {
@@ -38,6 +78,14 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
   requireThat(repo.full_name === name && numberOK(repo.id) && repo.archived === false &&
     repo.owner?.type === 'User' && numberOK(user.id) && user.id === repo.owner.id &&
     user.login === repo.owner.login && name.split('/')[0] === user.login, 'Expected owned canonical repository')
+  function freshIntegration() {
+    const current = api(base)
+    const account = api('user')
+    requireThat(current?.id === repo.id && current.full_name === name && current.archived === false &&
+      current.owner?.type === 'User' && current.owner.id === user.id && current.owner.login === user.login &&
+      account?.id === user.id && account.login === user.login, 'Repository identity changed')
+    return readIntegration(api, base)
+  }
   function discussion(row) {
     requireThat(numberOK(row.number) && numberOK(row.id) && row.repository_url === 'https://api.github.com/' + base &&
       !row.pull_request && row.state === 'open' && (row.body === null || typeof row.body === 'string') &&
@@ -52,14 +100,10 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
     const numbers = input.items.map(item => item.number)
     requireThat(numbers.every(numberOK) && new Set(numbers).size === numbers.length, 'Invalid issue numbers')
     function evidence() {
-      const current = api(base)
-      requireThat(current.id === repo.id && current.full_name === name && !current.archived &&
-        current.owner.type === 'User' && current.owner.id === user.id && api('user').id === user.id, 'Repository identity changed')
-      const ref = api(base + '/git/ref/heads/next')
-      requireThat(ref.ref === 'refs/heads/next' && ref.object.type === 'commit' && /^[a-f0-9]{40}$/.test(ref.object.sha), 'Invalid next commit')
-      const file = api(base + '/contents/docs/later.md?ref=' + ref.object.sha)
+      const integration = freshIntegration()
+      const file = api(base + '/contents/docs/later.md?ref=' + integration.sha)
       requireThat(file.type === 'file' && file.path === 'docs/later.md' && !file.target && file.encoding === 'base64' && typeof file.content === 'string', 'Missing remote backlog')
-      return {sha:ref.object.sha, lines:Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/)}
+      return {integration, lines:Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/)}
     }
     function status(item, remote, beforeWrite = false) {
       const path = base + '/issues/' + item.number
@@ -75,20 +119,20 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
         const latest = api(path)
         const fields = ['id','number','repository_url','state','title','body','updated_at','comments']
         requireThat(!latest.pull_request && fields.every(key => latest[key] === row[key]) &&
-          api(base + '/git/ref/heads/next').object.sha === remote.sha, 'Evidence changed')
+          sameIntegration(freshIntegration(), remote.integration), 'Evidence changed')
       }
       return eligible ? 'eligible' : 'held'
     }
     const remote = evidence()
-    const result = {eligible:[],held:[],skipped:[],closed:[],failed:[],remaining:[]}
+    const result = {integration:remote.integration,eligible:[],held:[],skipped:[],closed:[],failed:[],remaining:[]}
     for (const item of input.items) result[status(item,remote)].push(item.number)
-    const token = digest([repo.id,name,remote.sha,input.items.map(i => [i.number,i.digest,i.line]),result.eligible,result.skipped])
+    const token = digest([repo.id,name,remote.integration.branch,remote.integration.sha,input.items.map(i => [i.number,i.digest,i.line]),result.eligible,result.skipped])
     if (confirm === undefined) return {...result,token}
     requireThat(confirm === token,'Confirmation expired')
     for (const item of input.items.filter(i => result.eligible.includes(i.number))) {
       try {
         const current = evidence()
-        requireThat(current.sha === remote.sha && status(item,current,true) === 'eligible','Evidence changed')
+        requireThat(sameIntegration(current.integration, remote.integration) && status(item,current,true) === 'eligible','Evidence changed')
         const closed = api(base + '/issues/' + item.number,false,true)
         requireThat(closed.number === item.number && closed.state === 'closed' && !closed.pull_request &&
           closed.repository_url === 'https://api.github.com/' + base,'Unverified closure')
@@ -114,12 +158,26 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
     return {text:bytes.toString('utf8'),hash:digest([Boolean(stat),bytes.toString('base64')])}
   }
   const backlog = backlogSnapshot()
-  if (command === 'preview') return {repoId:repo.id,name,issues,backlog:backlog.hash}
+  if (command === 'preview') {
+    const result = {repoId:repo.id,name,issues,backlog:backlog.hash}
+    try {
+      return {...result,integration:readIntegration(api, base)}
+    } catch (error) {
+      return {...result,integration:null,integrationDiagnostic:error.status === undefined ? error.message : 'Integration API request failed'}
+    }
+  }
   requireThat(input?.name === name && input.repoId === repo.id && input.backlog === backlog.hash, 'Reviewed state changed')
-  requireThat(git('rev-parse','--show-toplevel') === fs.realpathSync(cwd) &&
-    /^plan\/inbox(?:[-/][\w.-]+)*$/.test(git('branch','--show-current')), 'Expected dedicated inbox branch')
-  git('merge-base','--is-ancestor','refs/remotes/origin/next','HEAD')
-  requireThat(!git('status','--porcelain','--untracked-files=all'), 'Expected clean checkout')
+  function verifyCheckout(integration) {
+    requireThat(sameIntegration(input.integration, integration), 'Reviewed integration changed')
+    requireThat(git('rev-parse','--show-toplevel') === fs.realpathSync(cwd) &&
+      /^plan\/inbox(?:[-/][\w.-]+)*$/.test(git('branch','--show-current')), 'Expected dedicated inbox branch')
+    const tracking = 'refs/remotes/origin/' + integration.branch
+    requireThat(git('rev-parse','--verify',tracking + '^{commit}') === integration.sha, 'Integration tracking ref changed')
+    git('merge-base','--is-ancestor',integration.sha,'HEAD')
+    requireThat(!git('status','--porcelain','--untracked-files=all'), 'Expected clean checkout')
+    return {branch:git('symbolic-ref','HEAD'),sha:git('rev-parse','HEAD')}
+  }
+  const checkout = verifyCheckout(freshIntegration())
   requireThat(Array.isArray(input.items) && new Set(input.items.map(i => i.number)).size === input.items.length, 'Invalid selection')
   const result = {saved:[],existing:[],held:[]}
   for (const item of input.items) {
@@ -139,6 +197,7 @@ export function inbox(command, input, confirm, {cwd = process.cwd(), api = gh} =
     else result.held.push(item.number)
   }
   if (result.saved.length) {
+    requireThat(sameIntegration(verifyCheckout(freshIntegration()), checkout), 'Inbox checkout changed')
     fs.mkdirSync(join(cwd,'docs'),{recursive:true})
     const lock = join(cwd,'docs','.inbox.lock')
     const fd = fs.openSync(lock,'wx')
