@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join, dirname } from 'node:path'
 
@@ -63,9 +63,23 @@ test('retirement milestone names the ordered stages', () => {
   const plans = milestone.split('## Plans')[1]
   assert.ok(plans)
   assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
-    'Advisor (kept)', 'Guard (kept)', 'Guard readers (running)',
-    'Dispatch removal (planned)', 'Docs and release checks (planned)',
+    'Advisor (kept)', 'Guard (kept)', 'Guard readers (kept)',
+    'Dispatch removal (running)', 'Docs and release checks (planned)',
   ])
+})
+
+test('the plugin tree contains only the five local skills', () => {
+  const skills = join(root, '.claude', 'skills')
+  const names = readdirSync(skills, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
+  assert.deepEqual(names, ['tm-advisor', 'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-security-audit'])
+  for (const name of names) {
+    assert.ok(existsSync(join(skills, name, 'SKILL.md')), name)
+    assert.ok(!existsSync(join(skills, name, 'SKILL.hermes.md')), name)
+  }
+  for (const path of ['.claude/agents', '.claude/adapters', 'scripts/seat-stall-probe.mjs']) {
+    assert.ok(!existsSync(join(root, path)), path)
+  }
 })
 
 test('AGENTS.md Guardrails states the payment rule for a file with a line-cap test', () => {
