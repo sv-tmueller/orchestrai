@@ -71,6 +71,7 @@ application runtime, installation step, typecheck or lint.
 - Architecture decisions in docs/architecture/ are locked unless revisited.
   See docs/operations/ for operational rules. Keep in-scope docs aligned with code.
 - Change shared machinery here first and distribute it through the plugin.
+- Use the `tm-` prefix for skills and new project commands.
 - A file with a line-cap test (today the advisor skill) is paid for, not squeezed. A change that adds lines
   to one has a `Pays with:` bullet in its Approach. The bullet names the rule
   the change deletes, or the text a script replaces. Moving text to a
