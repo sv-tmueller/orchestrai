@@ -1170,18 +1170,11 @@ export function render({ login, entries }) {
 const NAME_PART = /^[A-Za-z0-9_.-]+$/
 const validPart = (p) => NAME_PART.test(p) && !p.startsWith('-') && !p.startsWith('.')
 
-const USAGE = 'usage: repo-guard.mjs apply <repo> [--local] [--install <cmd> --test <cmd>] [--confirm <token>]'
-
-// Line breaks and the characters YAML does not allow at all (the C0 and C1
-// controls, U+FFFE, U+FFFF, a lone surrogate) would break the one-line `run:`
-// value in the generated YAML. The u flag makes a surrogate pair one character,
-// so only a lone surrogate matches.
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffe\uffff\ud800-\udfff]/u
+const USAGE = 'usage: repo-guard.mjs apply <repo> [--local] [--confirm <token>]'
 
 function parseApplyArgs(argv) {
   let local = false
   let confirm = null
-  const commands = { '--install': null, '--test': null }
   const repos = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -1192,14 +1185,6 @@ function parseApplyArgs(argv) {
       if (confirm !== null || value === undefined || value.startsWith('-')) return { error: `${USAGE} (--confirm needs one token)` }
       confirm = value
       i++
-    } else if (Object.hasOwn(commands, a)) {
-      const value = argv[i + 1]
-      if (commands[a] !== null || value === undefined || value.startsWith('-') || value.trim() === '') {
-        return { error: `${USAGE} (${a} needs one command)` }
-      }
-      if (CONTROL_CHARS.test(value)) return { error: `${USAGE} (${a} must not contain a control character or line break)` }
-      commands[a] = value
-      i++
     } else if (a.startsWith('-')) {
       return { error: `${USAGE} (unknown option ${a})` }
     } else {
@@ -1207,16 +1192,10 @@ function parseApplyArgs(argv) {
     }
   }
   if (repos.length !== 1) return { error: `${USAGE} (name exactly one repo)` }
-  if ((commands['--install'] === null) !== (commands['--test'] === null)) {
-    return { error: `${USAGE} (give --install and --test together, or neither)` }
-  }
-
   const parts = repos[0].split('/')
   if (parts.length > 2 || !parts.every(validPart)) return { error: `refusing: invalid repo name: ${repos[0]}` }
   return {
-    confirm, local,
-    install: commands['--install'],
-    test: commands['--test'],
+    confirm,
     owner: parts.length === 2 ? parts[0] : null,
     name: parts[parts.length - 1],
   }
@@ -1689,6 +1668,7 @@ export function runApply(run, argv, clock = SYSTEM_CLOCK, state) {
   try {
     requireGh(call)
     login = parseOk(call(['api', 'user']), 'user').login
+    if (typeof login !== 'string' || !validPart(login)) return refusal('unknown account')
   } catch (err) {
     return readFailure(err.message)
   }
@@ -1703,26 +1683,24 @@ export function runApply(run, argv, clock = SYSTEM_CLOCK, state) {
     if (info.owner?.type !== 'User') return refusal(`${requested} is owned by an organization or an unknown owner type, not a user`)
     if (info.owner?.login?.toLowerCase() !== login.toLowerCase()) return refusal(`the repo owner is ${info.owner?.login}, not ${login}`)
     if (info.archived === true) return refusal(`${requested} is archived`)
+    if (info.full_name?.toLowerCase() !== requested.toLowerCase()) return refusal('repo name does not match the request')
+    if (typeof info.default_branch !== 'string' || !info.default_branch.trim()) return refusal('unknown default branch')
     let profiles
     try {
-      profiles = args.local ? readLocalRepos(state) : localProfiles(state)
+      profiles = readLocalRepos(state)
     } catch (err) {
       return readFailure(`local profile list: ${err.message}`)
     }
-    facts = gatherFacts(call, info, requested, { profiles, local: args.local })
+    facts = gatherFacts(call, info, requested, { profiles, local: true })
     marked = profiles.has(facts.fullName.toLowerCase())
   } catch (err) {
     return readFailure(err.message)
   }
 
-  const profile = args.local || marked ? { profile: 'local', pendingMark: !marked } : null
+  const profile = { profile: 'local', pendingMark: !marked }
   const target = { repo: facts.fullName, branch: facts.defaultBranch }
   const plan = planChanges(facts)
   if (plan.blocked) return refusal(`${target.repo} is blocked: ${plan.blocked}`)
-  if (plan.needsCi) return planCiSetup({ run, call, clock, login }, args, facts, target)
-  if (args.install !== null) {
-    return { code: 2, text: `${USAGE} (--install and --test apply only to a repo that needs CI)\n` }
-  }
   const ops = buildWrites(target, facts)
   if (ops.length === 0 && !profile?.pendingMark) {
     if (profile && args.confirm !== null) return { code: 2, text: 'plan changed since it was shown, nothing written\n' }
@@ -1792,100 +1770,6 @@ function rereadAndReport(call, login, target, lines, failed, state) {
 }
 
 // ---------------------------------------------------------------------------
-// Statuses
-// ---------------------------------------------------------------------------
-
-const STATUSES_USAGE = 'usage: repo-guard.mjs statuses <repo> <pr>'
-const PR_NUMBER = /^[1-9][0-9]*$/
-
-// Start with "by hand: " so a status the owner posted is plain on the commit.
-// None of them matches a description the pipeline writes.
-const HAND_REVIEW = 'by hand: owner reviewed'
-
-function parseStatusesArgs(argv) {
-  if (argv.length !== 2 || argv.some((a) => a.startsWith('-')) || !PR_NUMBER.test(argv[1])) {
-    return { error: STATUSES_USAGE }
-  }
-  const parts = argv[0].split('/')
-  if (parts.length > 2 || !parts.every(validPart)) return { error: `refusing: invalid repo name: ${argv[0]}` }
-  return { typed: argv[0], owner: parts.length === 2 ? parts[0] : null, name: parts[parts.length - 1], pr: argv[1] }
-}
-
-// Prints the commands that record the review verdict and queue the merge. It only
-// reads, and the owner runs what it prints. It never builds `writeGuarded`.
-// A nonzero exit is always one visible line: gh and API text can carry line
-// breaks and terminal escapes. Every C0 control, DEL, every C1 control and the
-// two Unicode separators (\p{Zl}, \p{Zp}) collapse to one space.
-const CONTROL_RUN = /\s*[\x00-\x1f\x7f-\x9f\p{Zl}\p{Zp}]+\s*/gu
-
-export function runStatuses(run, argv) {
-  const out = statusesResult(run, argv)
-  if (out.code === 0) return out
-  return { code: out.code, text: out.text.replace(CONTROL_RUN, ' ').trim() + '\n' }
-}
-
-function statusesResult(run, argv) {
-  const args = parseStatusesArgs(argv)
-  if (args.error) return { code: 2, text: `${args.error}\n` }
-
-  const refuse = (message) => ({ code: 2, text: `refusing: ${message}\n` })
-  const notOwn = (repo, login) => refuse(`${repo} is not a repo of your own account (${login})`)
-  const call = guarded(run)
-
-  let login
-  try {
-    login = parseOk(call(['api', 'user']), 'user').login
-    if (typeof login !== 'string' || login === '') throw new Error('user: no login in the answer')
-  } catch (err) {
-    return { code: 1, text: `could not read: ${err.message}\n` }
-  }
-  if (args.owner !== null && args.owner.toLowerCase() !== login.toLowerCase()) return notOwn(args.typed, login)
-
-  const requested = `${login}/${args.name}`
-  let full
-  let pr
-  let protection
-  try {
-    const info = readRepo(call, requested)
-    if (info.owner?.type !== 'User' || info.owner?.login?.toLowerCase() !== login.toLowerCase()) {
-      return notOwn(requested, login)
-    }
-    full = info.full_name ?? requested
-    const fullParts = typeof full === 'string' ? full.split('/') : []
-    if (fullParts.length !== 2 || !fullParts.every(validPart)) throw new Error(`repo: unexpected name ${full}`)
-
-    pr = parseOk(call(['api', `repos/${full}/pulls/${args.pr}`]), 'pull request')
-    // The head goes into the owner's shell, so it must be a plain 40-hex value.
-    if (typeof pr.head?.sha !== 'string' || !HEAD_SHA.test(pr.head.sha)) {
-      throw new Error('pull request: head is not a 40-character lowercase hex commit')
-    }
-    if (typeof pr.base?.ref !== 'string' || pr.base.ref === '') throw new Error('pull request: no base branch')
-    if (pr.state !== 'open') return refuse(`${full} PR #${args.pr} is not open (${pr.merged === true ? 'merged' : 'closed'})`)
-
-    protection = classifyProtection(call(['api', `repos/${full}/branches/${encodeURIComponent(pr.base.ref)}/protection`]))
-    if (protection.kind === 'error') throw new Error(`protection: ${protection.message}`)
-  } catch (err) {
-    return { code: 1, text: `could not read: ${err.message}\n` }
-  }
-
-  if (protection.kind !== 'present' || !VERDICT_CHECKS.every((c) => protection.requiredChecks.includes(c))) {
-    return refuse(`${full} does not require ${VERDICT_CHECKS.join(' and ')} on ${pr.base.ref}`)
-  }
-
-  const sha = pr.head.sha
-  const status = (context, description) =>
-    `gh api -X POST 'repos/${full}/statuses/${sha}' -f state=success -f context=${context} -f description='${description}'`
-  const out = [
-    `${full} PR #${args.pr}: head ${sha}`,
-    'run these in your own shell:',
-    status('orchestrai/review', HAND_REVIEW),
-  ]
-  if (pr.draft === true) out.push(`gh pr ready ${args.pr} --repo ${full}`)
-  out.push(`gh pr merge ${args.pr} --repo ${full} --squash --auto --match-head-commit ${sha}`)
-  return { code: 0, text: out.join('\n') + '\n' }
-}
-
-// ---------------------------------------------------------------------------
 // Config dirs (Check, issue #502)
 // ---------------------------------------------------------------------------
 
@@ -1929,6 +1813,7 @@ export function nodeLocal() {
   }
 }
 
+const CONTROL_RUN = /\s*[\x00-\x1f\x7f-\x9f\p{Zl}\p{Zp}]+\s*/gu
 const oneLine = (message) => String(message).replace(CONTROL_RUN, ' ').trim()
 
 // A `projects` folder is written by every session. A `plugins` folder is not a
@@ -2183,12 +2068,8 @@ export function main(argv = process.argv.slice(2)) {
       const out = runApply(ghRunner, argv.slice(1), SYSTEM_CLOCK, machineState())
       process.stdout.write(out.text)
       process.exitCode = out.code
-    } else if (argv[0] === 'statuses') {
-      const out = runStatuses(ghRunner, argv.slice(1))
-      process.stdout.write(out.text)
-      process.exitCode = out.code
     } else {
-      process.stderr.write(`repo-guard: unknown argument ${argv[0]}\n${USAGE}\n${STATUSES_USAGE}\n`)
+      process.stderr.write(`repo-guard: unknown argument ${argv[0]}\n${USAGE}\n`)
       process.exitCode = 2
     }
   } catch (err) {
