@@ -56,7 +56,7 @@ describe('local advisor', () => {
     assert.match(advisor, /ahead, diverged or uncertain[^.]*stop/)
     assert.match(advisor, /conflict[^.]*fresh session/)
     assert.match(advisor, /unconfigured[^.]*setup guidance only/i)
-    assert.match(advisor, /another worktree[^.]*point Thomas there and stop/)
+    assert.match(advisor, /Before a switch or fast-forward, if it occupies another worktree, point Thomas there and stop/)
     assert.match(advisor, /stale local next[^.]*manual guidance/)
     assert.match(advisor, /on stale next[^.]*stop/i)
   })

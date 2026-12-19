@@ -29,9 +29,9 @@ unknown. Ask for the first missing decision and wait.
    Respect current rules too. For an unconfigured target, give setup guidance only.
    If rules conflict, report the verified branch and ask Thomas to open it in a fresh session.
 5. Compare the local integration tip with `<sha>` by commit ancestry. If the
-   local tip is ahead, diverged or uncertain, stop. If it occupies another
-   worktree, point Thomas there and stop. Recheck the checkout, worktree use
-   and observed tips before each move. Rerun the resolver and confirm the local
+   local tip is ahead, diverged or uncertain, stop. Before a switch or fast-forward,
+   if it occupies another worktree, point Thomas there and stop. Recheck the checkout,
+   worktree use and observed tips before each move. Rerun the resolver and confirm the local
    branch and tip still match the checked state. Stop on changed evidence or
    any failed check or operation.
 6. Only when the instructions permit the switch or fast-forward, proceed.
