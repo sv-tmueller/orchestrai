@@ -406,7 +406,7 @@ describe('claude skills', () => {
 
   test('kickoff names token-usage.mjs, and the flow doc names the token overview (#655)', () => {
     const kickoffSrc = read('tm-kickoff')
-    assert.ok(kickoffSrc.includes('skills/tm-kickoff/token-usage.mjs'), 'tm-kickoff')
+    assert.ok(kickoffSrc.includes('tools/token-usage.mjs'), 'tm-kickoff')
     assert.match(kickoffSrc.replace(/\s+/g, ' '), /run start[^.]*token-usage\.mjs|token-usage\.mjs[^.]*--since/)
     assert.ok(kickoffSrc.includes('never blocks'), 'a failed run never blocks the wave')
     const doc = readFileSync(docPath, 'utf8').replace(/\s+/g, ' ')

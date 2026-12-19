@@ -10,12 +10,13 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join, dirname } from 'node:path'
 
 const __dir = dirname(fileURLToPath(import.meta.url))
-const script = join(__dir, '..', '..', 'skills', 'tm-kickoff', 'token-usage.mjs')
+const script = join(__dir, '..', '..', 'tools', 'token-usage.mjs')
 const projectDir = join(__dir, 'fixtures', 'token-usage', 'proj')
 
 const priced = join(__dir, 'fixtures', 'token-usage', 'priced')
@@ -112,8 +113,20 @@ describe('token-usage.mjs', () => {
     )
   })
 
+  test('loads shipped prices from outside the plugin directory', (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'orchestrai-token-usage-'))
+    t.after(() => rmdirSync(cwd))
+    const r = spawnSync(process.execPath, [script, '--project-dir', priced, '--session', 'sess2'], {
+      cwd,
+      encoding: 'utf8',
+    })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(rows(r.stdout)[2][6], '$100.60')
+    assert.match(r.stdout, /token-prices\.json \(retrieved 2026-11-26\)/)
+  })
+
   test('the shipped token-prices.json names its source and date and covers the four models', () => {
-    const p = JSON.parse(readFileSync(join(__dir, '..', '..', 'skills', 'tm-kickoff', 'token-prices.json'), 'utf8'))
+    const p = JSON.parse(readFileSync(join(__dir, '..', '..', 'tools', 'token-prices.json'), 'utf8'))
     assert.match(p.source, /^https:\/\/platform\.claude\.com\//)
     assert.match(p.retrieved, /^\d{4}-\d{2}-\d{2}$/)
     for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']) {

@@ -184,6 +184,6 @@ is empty), without force. Never force-remove a dirty one. Then print:
 ```
 
 Then add the token table under the summary as `## Token usage`: run
-`node "${CLAUDE_PLUGIN_ROOT:-.claude}/skills/tm-kickoff/token-usage.mjs" --session "${CLAUDE_CODE_SESSION_ID}" --since <run start>`
+`node "${CLAUDE_PLUGIN_ROOT:-.claude}/tools/token-usage.mjs" --session "${CLAUDE_CODE_SESSION_ID}" --since <run start>`
 and paste its output. If it fails, write one line saying so; it never blocks
 the wave. Inside an `/tm-advisor` batch the advisor's report carries it instead.
