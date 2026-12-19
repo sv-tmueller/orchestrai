@@ -153,3 +153,21 @@ One reviewer checks Review base..HEAD against Done means. Follow AGENTS.md
 for fixes. The lead records rulings, deferred minors, test results and
 unverified live behavior in an Outcome commit before ledger cleanup.
 Push and keep the plan branch for Thomas to try. No PR or integration.
+
+## Outcome
+
+Check and fresh repository lookup now require compliant protection and a
+machine mark for local setup. Old cached personal setup results are checked
+again. A trusted local session still verifies identity and protection
+independently. Any full entry stops policy loading before remote reads
+and explains how to migrate. No policy is rewritten.
+
+All three tasks passed their focused and full checks. The final review
+covered 701c9e2..3144dba and found no issues. It verified mixed policies
+in either order and preservation of multiple providers for one check,
+an unrestricted provider and a context-only check during verdict removal.
+The full suite passed 3,553 tests after retiring obsolete planner cases.
+No scope rulings or deferred minors.
+
+Verification used fixtures and temporary state. Live GitHub behavior
+remains unverified. Thomas decides whether to keep this branch on next.
