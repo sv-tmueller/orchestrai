@@ -63,18 +63,18 @@ Modify `repo-guard.mjs`, `SKILL.md`, `repo-guard.test.mjs` and
 node --test .claude/workflows/__tests__/repo-guard{,-skill-text}.test.mjs
 ```
 
-- [ ] Extend the existing local Apply fixture. Assert
+- [x] Extend the existing local Apply fixture. Assert
       `assert.deepEqual(invoke(), invoke('--local'))` for mark only, missing
       protection, an existing verdict alongside CI, and a marked retry.
       Confirm preview purity, equal tokens, stale token rejection, reread
       and a second preview with nothing to change. Check failed mark and
       failed PUT separately. A failed PUT may leave a mark, never success.
-- [ ] Add usage tests for statuses, --install and --test alone or together,
+- [x] Add usage tests for statuses, --install and --test alone or together,
       with and without --local. Require exit 2, no token, no suggested
       status command and zero writes. Add skill checks for the same two
       Apply spellings, exact token, fresh owner yes and refusal behavior.
       Run the focused command and inspect the failures.
-- [ ] In main, argument parsing and runApply, keep no-argument Check and
+- [x] In main, argument parsing and runApply, keep no-argument Check and
       `apply <repo> [--local] [--confirm <token>]`. Both spellings read
       local marks strictly and gather local facts. Reject malformed state,
       unknown owner or default branch, organizations, archived targets
@@ -83,7 +83,7 @@ node --test .claude/workflows/__tests__/repo-guard{,-skill-text}.test.mjs
       Remove runStatuses and the CI setup dispatch. Update usage, preview
       and skill instructions together. Retain the existing owner and
       target checks on every invocation.
-- [ ] Keep local Apply refusal and retry tests. Replace superseded CLI
+- [x] Keep local Apply refusal and retry tests. Replace superseded CLI
       and skill expectations in place. Keep any shared pure helper tests
       until their implementation is retired. Repeat focused and full checks.
       Commit as `feat: use local protection for every guard apply`.
@@ -99,25 +99,25 @@ special case in `light-flow-text.test.mjs`. Keep actual CI policy tests.
 node --test .claude/workflows/__tests__/{repo-guard*,guard-*,light-flow-text}.test.mjs
 ```
 
-- [ ] Turn former positive mutation examples into negative write tests.
+- [x] Turn former positive mutation examples into negative write tests.
       Require isAllowedWrite and writeGuarded to refuse repo PATCH,
       label changes, CI file, branch, PR, merge and deletion operations,
       status writes, wrong targets and malformed protection. Assert the
       fake writer never runs on refusal. Verify the only permitted operation
       is a validated PUT for this target's encoded default branch.
-- [ ] Test that buildWrites never emits retired operations even with old
+- [x] Test that buildWrites never emits retired operations even with old
       labels, tests without CI or different merge settings. For existing
       protection include required checks absent from recent PRs, and keep
       the zero-check case after removing the last legacy verdict. For new
       protection retain observed CI. Exercise old labels with both.
       Run the focused command and inspect the failures.
-- [ ] Remove the retired write paths, validators, CI provisioning helpers,
+- [x] Remove the retired write paths, validators, CI provisioning helpers,
       workflow template and exclusive fixtures. Preserve helpers still
       used by newestChecks, gatherFacts, evaluate, Check and the policy
       readers. Keep the exact protection body and target validation.
       Preserve local planning for the CLI. Keep any temporary full-profile
       compatibility read-only until stage 3.
-- [ ] Remove dead imports and template references in the named files.
+- [x] Remove dead imports and template references in the named files.
       Re-run focused and full checks. Commit as
       `refactor: restrict guard writes to branch protection`.
 
@@ -131,20 +131,20 @@ to scope existing reader parity fixtures to their shared behavior if needed.
 node --test .claude/workflows/__tests__/{repo-guard*,guard-*,orientation-files-text}.test.mjs
 ```
 
-- [ ] Add Check fixtures for compliant protection with and without a mark,
+- [x] Add Check fixtures for compliant protection with and without a mark,
       a marked repo missing protection, and blocked or unreadable protection.
       Show protection and mark separately. Unmarked means locally not set
       up even if protection is compliant. Blocked or unknown takes precedence.
       Assert no retired setup advice, writes or automatic enrollment.
       Check config reporting remains read-only. Pin the updated milestone
       order and run the focused command.
-- [ ] Use local facts for CLI collect and render. Report the missing mark
+- [x] Use local facts for CLI collect and render. Report the missing mark
       separately from protection gaps. Keep the unmarked decision in the
       CLI layer so trusted policy evaluation stays independent. Preserve
       lookup and policy behavior until stage 3. Keep explicit tests for
       any transitional difference between CLI and lookup, including the
       unmarked case. Do not remove the parity suite wholesale.
-- [ ] Record Advisor as kept and Guard as running with a link to this plan.
+- [x] Record Advisor as kept and Guard as running with a link to this plan.
       Preserve the other three planned stages and the owner release gate.
       Update the orientation assertion to recognize kept. Repeat focused
       and full checks. Commit as `feat: report local guard readiness in check`.
@@ -152,3 +152,30 @@ node --test .claude/workflows/__tests__/{repo-guard*,guard-*,orientation-files-t
 One reviewer checks Review base..HEAD. The lead records the Outcome,
 unverified live behavior and any deferred findings before ledger cleanup.
 Keep the plan branch for trial. No plan PR or integration.
+
+## Outcome
+
+The same local preview and confirmation now cover both Apply spellings.
+The only permitted remote write is a validated default branch protection
+PUT. Check reports the machine mark separately. The milestone records
+Advisor as kept and Guard as running pending Thomas's decision.
+
+All three tasks passed their focused and full checks. Review commit
+7a77a9c fixed five regression cases, each reproduced before the fix.
+
+- Keep GitHub App bindings, including multiple providers for one check,
+  and invalidate confirmation when bindings change.
+- Reject stale confirmation for a mark alone after protection changes.
+- Refuse unknown archive state and a missing default branch.
+- Refuse malformed protection, review fields, provider IDs or check names.
+  Apply requires an explicit status setting. Null is valid. Omission stops it.
+- Report failure if the reread loses required CI or its provider bindings.
+
+No scope changes or deferred minor findings. The full suite passed 3,562
+tests. The count fell from 4,191 as coverage exclusive to retired commands,
+the installer, its template and obsolete mutations was removed.
+
+Verification used fixtures only. No live guard run or GitHub protection
+write was attempted. Stage 3 still owns classification and trusted policy.
+Until then, Check and lookup can disagree on unmarked repositories or
+repositories without auto merge. No enforcement hook was added.
