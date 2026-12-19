@@ -176,6 +176,91 @@ Record results in the ledger. Stop after two failed fixes for the same check.
   Commit `docs: record local plugin release checks`. Stop after the ledger
   entry. If a trial fails, report it before recommending release.
 
+## Trial results
+
+### Candidate
+
+- Task 2 commit `3be262b56cdadd0f35b087a3634be82533784499`
+- Plugin tree `61659e5ca15495caf7def6d247226e61f7a752d2`
+- Marketplace blob `dcda1c35b31313c8797479f659cb7b485859f585`
+- Released baseline, verified against remote main,
+  `9a67cc5766e8b201f436b5898880dc7f78d530d3`
+- Claude Code `2.1.352` and Codex CLI `0.179.0`
+
+### Installation and discovery
+
+Each trial used an isolated home, host config directories and a disposable
+local marketplace. The upgrade profiles started from released main. The
+local marketplace then moved to the exact candidate commit.
+
+| Trial | Commands and observation | Result |
+| --- | --- | --- |
+| Claude fresh | `claude plugin marketplace add <local-path>`, `claude plugin install orchestrai@orchestrai`, then `claude plugin list --json`, `claude plugin details orchestrai@orchestrai` and a new `claude --print --verbose --output-format stream-json` process. Installed version `3be262b56cda`. | Pass. Startup lists five unique OrchestrAI skills. Plugin inventory and startup show zero retired agents. |
+| Claude upgrade | Same initial install on main. The released plugin at `9a67cc5766e8` listed six skills including kickoff and six retired agents. After switching the local marketplace to the candidate, ran `claude plugin marketplace update orchestrai` and `claude plugin update orchestrai@orchestrai`, then restarted discovery. | Pass. Installed version `3be262b56cda`. Five unique skills, zero retired agents and no kickoff in startup. |
+| Codex fresh | `codex plugin marketplace add <local-path>`, `codex plugin add orchestrai@orchestrai`, `codex plugin list --marketplace orchestrai --json` and a new `codex app-server` process. | Pass. `skills/list` with `forceReload` lists five unique OrchestrAI skills. Installed version label is `local`. |
+| Codex upgrade | `codex plugin marketplace add <trial-git-url> --ref main --json` and `codex plugin add orchestrai@orchestrai` on main. An isolated Git URL rewrite routed the trial URL to the local bare repo. `skills/list` discovered kickoff in the baseline. A separate baseline install confirmed the six retired role files. After advancing the repository ref, ran `codex plugin marketplace upgrade orchestrai --json` and started a new app server. | Pass. The snapshot reports the exact candidate commit. `skills/list` returns the five skills and no kickoff. Installed version label is `local`. |
+
+The five names in discovery were `tm-advisor`, `tm-grill-me`, `tm-inbox`,
+`tm-repo-guard` and `tm-security-audit`. Each appeared once under
+`orchestrai`. All four installed payload trees matched the candidate plugin
+tree exactly. The Codex payloads had zero retired role files. Claude
+startup reported only host agents. As a separate directory-source check,
+Codex rejected `marketplace upgrade` for a directory marketplace and
+`plugin add` refreshed that installation in place. The Git-backed result
+above used the upgrade command.
+
+The installed `tools/token-usage.mjs` read the saved `sess1` fixture in all
+four profiles using the shipped prices and printed the expected total.
+The full repository suite passed 2,919 tests.
+
+### Advisor scenarios
+
+Prepared nine game checkouts and disposable local remotes. The prohibition
+case retained the original rules and asked for the manual route without an
+advisor invocation. The other cases used the corrected rules. Claude
+initialized each trial, then returned `Not logged in` before answering.
+Codex reported no login in each trial checkout. One separate
+`codex exec --sandbox read-only --ephemeral` blank-start prompt started a
+turn, then timed out after connection refusal from the loopback-only model
+endpoint. The remaining Codex prompts were skipped. Model responses,
+including respect for the original prohibition and the next decisions
+below, remain unverified.
+
+| Case | Starting branch | Expected decision |
+| --- | --- | --- |
+| Original prohibition | next | Follow AGENTS.md manually. |
+| Blank start | main | Switch cleanly to next and ask what outcome Thomas wants to try. |
+| Idea start | next | Agree whether the idea belongs in the current milestone, later or the next milestone. |
+| Interrupted work | next | Locate the original plan worktree and ledger before resuming. |
+| Pending plan approval | plan branch | Stay there and ask for plan approval before execution. |
+| Reviewed build | plan branch | Stay there and ask for trial and keep decisions. |
+| Released milestone | next | Recognize the release by ancestry and ask for the next goal. |
+| Dirty checkout | next | Report the changes and stop on the current checkout. |
+| Ambiguous resume | next | Ask which of the two plans to resume. |
+
+The branch, status, worktrees, refs and local remote refs matched before
+and after startup or auth checks for every case. No GitHub issue operations
+or plan execution occurred. The static advisor checks for these decisions
+pass in the suite.
+
+### Consumer exceptions and release gates
+
+Verified both remote tips for eight consumers. Seven next branches still
+invited the retired workflow. One of those also listed retired commands in
+its project naming rule. The game prohibited the advisor on next and main.
+Two other main branches retained old workflow guidance. The eight exact
+next-only corrections passed `git apply --check` in disposable copies at
+their recorded tips. Private names, refs and diffs are in the separate
+owner handoff. Until the applicable instructions allow the advisor, use
+AGENTS.md manually. Any main adoption follows the consumer's own milestone.
+
+Release stays pending authenticated advisor trials, final review, Thomas's
+trial and keep decision, authorization to integrate, and checks for the
+candidate and required CI before the owner-approved milestone merge
+commit. Rerun affected install checks if review changes the plugin tree or
+marketplace. Consumer edits and installed plugin updates require separate
+authorization.
+
 ## Finish
 
 One reviewer checks Review base..HEAD under AGENTS.md. Recheck affected
