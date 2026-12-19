@@ -177,6 +177,73 @@ return the verified pair. Keep receipt fields name, repoId and items
   Repeat full checks and commit `docs: record integration compatibility trials`.
   Stop after the ledger entry.
 
+## Trial results
+
+### Candidate
+
+- Task 2 commit `e528e8f777205d8dde9148a5499e8d0fd7b6eeaf`
+- Plugin tree `037e1a35c30c7f7aff275e8bb135d7de49e61eb8`
+- Marketplace blob `dcda1c35b31313c8797479f659cb7b485859f585`
+- Released baseline, verified with `git ls-remote --heads origin refs/heads/main`,
+  `338fa51830b152a29fdb709d2fee458f69e60191`
+- Claude Code `2.1.353` and Codex CLI `0.179.0`
+
+### Installation and discovery
+
+Each trial used a new home, host config directories and a disposable local
+marketplace. Both upgrades started at the verified released baseline.
+Only the disposable marketplace moved to the candidate.
+
+| Trial | Commands and results |
+| --- | --- |
+| Claude fresh | Ran `claude plugin marketplace add <local-path>`, `claude plugin install orchestrai@orchestrai`, `claude plugin list --json` and `claude plugin details orchestrai@orchestrai`. A new `claude --print --verbose --output-format stream-json` process discovered five skills. Installed version `e528e8f77720`. |
+| Claude upgrade | Installed and discovered the five baseline skills at `338fa51830b1`. Advanced the local marketplace checkout and ran `claude plugin marketplace update orchestrai` and `claude plugin update orchestrai@orchestrai`. Restarted discovery and verified version `e528e8f77720` and five skills. |
+| Codex fresh | Ran `codex plugin marketplace add <local-path>`, `codex plugin add orchestrai@orchestrai` and `codex plugin list --marketplace orchestrai --json`. A new `codex app-server` process returned five skills in `skills/list` with `forceReload`. Installed version label `local`. |
+| Codex upgrade | Routed the trial URL to a bare local Git repository with an isolated Git URL rewrite. Ran `codex plugin marketplace add <trial-git-url> --ref main --json` and `codex plugin add orchestrai@orchestrai`. App server discovery found five baseline skills. Advanced the disposable ref and ran `codex plugin marketplace upgrade orchestrai --json`. New discovery returned five skills and the Git snapshot recorded the exact candidate SHA. |
+
+All four discovered `tm-advisor`, `tm-grill-me`, `tm-inbox`,
+`tm-repo-guard` and `tm-security-audit` once under `orchestrai`.
+The installed payloads contained no retired role files, and Claude startup
+listed no OrchestrAI agents. All 71 installed files matched the candidate
+plugin tree, including file bytes and executable modes.
+
+Ran `node --test` on copies of `integration-branch.test.mjs` and
+`inbox.test.mjs` against each installed copy. The harness linked the
+installed modules and invoked the resolver CLI via its installed absolute
+path. This exercised the new helper against disposable `next` and `dev`
+origins and imported the inbox with injected API fixtures. All four passed
+98 of 98 checks, including invalid evidence, stale approvals and changes
+during closure. The repository suite passed 3,007 tests.
+
+Claude initialized discovery and then reported no login. Codex discovery
+used the app server without model requests. Authenticated advisor and
+inbox model behavior and live GitHub inbox operations remain unverified.
+
+### Rollout rehearsal
+
+Ran the runbook backup, cutover and cleanup commands with disposable Git
+repositories and a bare remote. Restored the bundle into an empty bare
+repo, verified the exact old tip and ran `git fsck --full`. A successful
+atomic push created `dev` at the prepared child and removed `next`.
+Verified ancestry and unchanged `main`.
+
+A moved `next` stopped at preflight. The atomic transaction itself also
+rejected that stale lease without creating `dev`. A preexisting `dev`
+stopped at preflight both at a different tip and at the prepared SHA.
+At a different tip the atomic transaction also rejected the empty lease
+without removing `next`. The preflight covers the identical-tip case
+because Git can omit a no-op ref update and its lease check. The runbook
+requires coordinating concurrent writers to address the remaining race.
+A changed plan tip rejected the cleanup lease and kept its newer commit.
+The rehearsal used local Git and did not verify GitHub protection or
+rulesets on live repositories.
+
+Thomas's trial and keep decision, authorization to integrate, checks on the
+release candidate and required CI, and approval of the milestone merge
+remain pending. Recheck affected installations if review changes the
+plugin tree or marketplace. Production plugin updates, each live cutover
+and any exact list of remote plan refs to delete require separate approval.
+
 ## Finish
 
 One reviewer checks Review base..HEAD under AGENTS.md. Repeat affected
