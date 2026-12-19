@@ -155,3 +155,28 @@ for fixes. The lead records the coverage retained, test counts, rulings,
 deferred minors and unverified host behavior in an Outcome commit before
 ledger cleanup. Keep and push the plan branch for Thomas to try. No PR,
 integration or release.
+
+## Outcome
+
+The plugin tree now contains tm-advisor, tm-grill-me, tm-inbox,
+tm-repo-guard and tm-security-audit. Kickoff, both Hermes variants,
+six role agents, adapters, prompts, personas and the stall probe are gone.
+No remaining executable imports them or starts transcript collection.
+
+The Claude usage reader and its prices moved unchanged to .claude/tools.
+A fixture run outside the plugin directory loaded the shipped prices.
+No real transcripts were read. The empty test runner exited 1 as expected.
+
+The full suite passed 2,930 tests in the worktree and a clean Git export.
+From 3,553 tests at the review base, 625 dispatch cases were retired and
+two checks were added for plugin contents and usage outside the plugin.
+The advisor scenarios and cap, model restrictions, guard, inbox, audit
+and usage coverage remain.
+
+One ruling kept three independent document checks from the retired role
+suites in role-contracts-text.test.mjs. Revisit those checks alongside
+role-contracts.md in stage 5. The independent review of 4a8578d..ffc252e
+found no issues. No deferred minors.
+
+Fresh and upgraded host installs remain unverified until stage 5.
+The branch is ready for Thomas's keep decision.
