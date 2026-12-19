@@ -56,15 +56,16 @@ test('local advisor owns entry and inbox stays explicit', () => {
   assert.match(agents, /confirm before closing/i)
 })
 
-test('retirement milestone names the ordered stages', () => {
+test('integration migration milestone names the ordered stages', () => {
   const milestone = readFileSync(join(root, 'docs', 'milestone.md'), 'utf8')
-  assert.match(milestone.split('## Done means')[0], /Try[^.]*Claude Code and Codex/i)
+  assert.match(milestone.split('## Done means')[0], /clean main[^.]*Claude Code and Codex/i)
   assert.match(milestone, /^## Done means$/m)
   const plans = milestone.split('## Plans')[1]
   assert.ok(plans)
-  assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
-    'Advisor (kept)', 'Guard (kept)', 'Guard readers (kept)',
-    'Dispatch removal (kept)', 'Docs and release checks (running)',
+  assert.match(plans, /\[Integration branch and advisor \(running\)\]\(superpowers\/plans\/2026-12-19-integration-branch\.md\)/)
+  const stages = plans.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+  assert.deepEqual([...stages.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
+    'Integration branch and advisor (running)', 'Inbox and rollout guidance (planned)',
   ])
 })
 

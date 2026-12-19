@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -73,7 +73,7 @@ function fixture(t, branch) {
   git('config', 'user.name', 'Integration Test')
   git('config', 'user.email', 'integration@example.invalid')
 
-  return { git, local, mainSha, origin, remote, root, seed, integrationSha, upstream }
+  return { git, gitAt, local, mainSha, origin, remote, root, seed, integrationSha, upstream }
 }
 
 function runResolver({ git, local }) {
@@ -129,3 +129,162 @@ for (const [label, change] of invalidOrigins) {
     assert.match(result.stderr, /^integration branch: .+/)
   })
 }
+
+// These tests run the documented Git commands locally. Host decision gates
+// are covered by the advisor text tests and require a separate host trial.
+const advisorCommands = [...readFileSync(new URL('../../skills/tm-advisor/SKILL.md', import.meta.url), 'utf8')
+  .matchAll(/`(git (?:fetch|switch|merge) [^`]+)`/g)]
+  .map(match => match[1].replace(/\s+/g, ' '))
+
+function advisorGit(repo, kind, values = {}, options = {}) {
+  const commands = {
+    fetch: /^git fetch --no-tags /,
+    track: /^git switch --no-overwrite-ignore --track -c /,
+    switch: /^git switch --no-overwrite-ignore <branch>$/,
+    merge: /^git merge --ff-only --no-overwrite-ignore <sha>$/
+  }
+  const command = advisorCommands.find(text => commands[kind].test(text))
+  assert.ok(command, 'missing advisor command for ' + kind)
+  const args = command.replace(/<(branch|sha)>/g, (_, key) => values[key])
+    .split(' ').slice(1).map(arg => arg.replace(/^'|'$/g, ''))
+  if (options.collision) {
+    const result = spawnSync('git', args, { cwd: repo.local, encoding: 'utf8' })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /overwritten/i)
+    assert.equal(readFileSync(join(repo.local, 'ignored.txt'), 'utf8'), 'keep my ignored bytes\n')
+    return
+  }
+  repo.git(...args)
+}
+
+function verifiedTip(repo, branch) {
+  advisorGit(repo, 'fetch')
+  const result = runResolver(repo)
+  assert.equal(result.status, 0, result.stderr)
+  const observed = JSON.parse(result.stdout)
+  assert.equal(observed.branch, branch)
+  assert.equal(observed.mainSha, repo.mainSha)
+  return observed
+}
+
+function assertCheckout(repo, branch, expectedTip) {
+  assert.equal(repo.git('symbolic-ref', '--short', 'HEAD'), branch)
+  assert.equal(repo.git('rev-parse', 'HEAD'), expectedTip)
+  assert.equal(repo.git('rev-parse', 'refs/heads/main'), repo.mainSha)
+}
+
+function addIgnoredPathUpstream(repo, branch) {
+  writeFileSync(join(repo.seed, 'ignored.txt'), 'tracked upstream bytes\n')
+  repo.upstream('add', '-f', 'ignored.txt')
+  repo.upstream('commit', '-m', 'track the previously ignored path')
+  repo.upstream('push', 'origin', branch)
+}
+
+for (const branch of ['next', 'dev']) {
+  test(`advisor Git commands create tracking ${branch} from clean main`, t => {
+    const repo = fixture(t, branch)
+    const observed = verifiedTip(repo, branch)
+    advisorGit(repo, 'track', observed)
+    assertCheckout(repo, branch, observed.sha)
+    assert.equal(repo.git('rev-parse', '--symbolic-full-name', '@{upstream}'), 'refs/remotes/origin/' + branch)
+  })
+
+  test(`advisor Git commands reach an equal ${branch} from clean main`, t => {
+    const repo = fixture(t, branch)
+    repo.git('branch', '--track', branch, 'origin/' + branch)
+    const observed = verifiedTip(repo, branch)
+    advisorGit(repo, 'switch', observed)
+    assertCheckout(repo, branch, observed.sha)
+  })
+
+  for (const start of ['main', branch]) {
+    test(`advisor Git commands fast-forward behind ${branch} from ${start}`, t => {
+      const repo = fixture(t, branch)
+      repo.git('branch', '--track', branch, 'origin/' + branch)
+      if (start === branch) repo.git('switch', branch)
+      repo.upstream('commit', '--allow-empty', '-m', 'advance the integration head')
+      repo.upstream('push', 'origin', branch)
+      const observed = verifiedTip(repo, branch)
+      assert.notEqual(observed.sha, repo.integrationSha)
+      repo.git('merge-base', '--is-ancestor', repo.integrationSha, observed.sha)
+      if (start === 'main') advisorGit(repo, 'switch', observed)
+      advisorGit(repo, 'merge', observed)
+      assertCheckout(repo, branch, observed.sha)
+    })
+  }
+
+  test(`advisor tracking switch preserves an ignored file on main for ${branch}`, t => {
+    const repo = fixture(t, branch)
+    addIgnoredPathUpstream(repo, branch)
+    writeFileSync(join(repo.local, 'ignored.txt'), 'keep my ignored bytes\n')
+    const observed = verifiedTip(repo, branch)
+    advisorGit(repo, 'track', observed, { collision: true })
+    assertCheckout(repo, 'main', repo.mainSha)
+    assert.equal(repo.git('branch', '--list', branch), '')
+  })
+
+  test(`advisor fast-forward preserves an ignored file after switching to ${branch}`, t => {
+    const repo = fixture(t, branch)
+    repo.git('branch', '--track', branch, 'origin/' + branch)
+    addIgnoredPathUpstream(repo, branch)
+    writeFileSync(join(repo.local, 'ignored.txt'), 'keep my ignored bytes\n')
+    const observed = verifiedTip(repo, branch)
+    advisorGit(repo, 'switch', observed)
+    advisorGit(repo, 'merge', observed, { collision: true })
+    assertCheckout(repo, branch, repo.integrationSha)
+  })
+}
+
+test('release evidence survives deletion of a remote plan ref and later integration work', t => {
+  const repo = fixture(t, 'next')
+  const milestonePath = 'docs/milestone.md'
+  const planPath = 'docs/final-plan.md'
+  const milestone = '# Milestone: Example release\n\n## Plans\n\n1. Final plan (running). [Plan](final-plan.md).\n'
+  repo.upstream('switch', '-c', 'plan/final')
+  mkdirSync(join(repo.seed, 'docs'))
+  writeFileSync(join(repo.seed, milestonePath), milestone)
+  writeFileSync(join(repo.seed, planPath), '# Final plan\n')
+  repo.upstream('add', 'docs')
+  repo.upstream('commit', '-m', 'start milestone')
+  writeFileSync(join(repo.seed, planPath), '# Final plan\n\n## Outcome\n\nKept after trial.\n')
+  repo.upstream('commit', '-am', 'record plan outcome')
+  const outcome = repo.upstream('rev-parse', 'HEAD')
+  repo.upstream('push', 'origin', 'plan/final')
+  repo.upstream('switch', 'next')
+  repo.upstream('merge', '--ff-only', 'plan/final')
+  repo.upstream('commit', '--allow-empty', '-m', 'finish milestone checks')
+  const releasedTip = repo.upstream('rev-parse', 'HEAD')
+  repo.upstream('switch', 'main')
+  repo.upstream('merge', '--no-ff', 'next', '-m', 'release the milestone')
+  const releaseMerge = repo.upstream('rev-parse', 'HEAD')
+  repo.upstream('push', 'origin', 'main')
+  repo.upstream('switch', 'next')
+  writeFileSync(join(repo.seed, 'docs/later.md'), 'Later work.\n')
+  repo.upstream('add', 'docs/later.md')
+  repo.upstream('commit', '-m', 'add unrelated backlog item')
+  repo.upstream('push', 'origin', 'next')
+  repo.remote('update-ref', '-d', 'refs/heads/plan/final')
+
+  const fresh = join(repo.root, 'fresh')
+  repo.gitAt(repo.root, 'clone', repo.origin, fresh)
+  const git = (...args) => repo.gitAt(fresh, ...args)
+  const ancestor = (older, newer) => {
+    const result = spawnSync('git', ['merge-base', '--is-ancestor', older, newer], { cwd: fresh })
+    assert.ok(result.status === 0 || result.status === 1)
+    return result.status === 0
+  }
+  assert.equal(git('branch', '-r', '--list', 'origin/plan/*'), '')
+  assert.notEqual(git('rev-parse', 'origin/next'), releasedTip)
+  const qualifying = git('rev-list', '--first-parent', '--parents', 'origin/main').split('\n')
+    .map(line => line.split(' '))
+    .filter(([, first, second, extra]) => {
+      if (!first || !second || extra) return false
+      if (git('show', second + ':' + milestonePath) !== milestone.trimEnd()) return false
+      const recordedOutcome = git('log', '--format=%H', '-G', '^## Outcome$', second, '--', planPath)
+      assert.equal(recordedOutcome, outcome)
+      assert.match(git('show', recordedOutcome + ':' + planPath), /^## Outcome$/m)
+      return !ancestor(recordedOutcome, first) && ancestor(recordedOutcome, second)
+        && ancestor(second, 'origin/next')
+    })
+  assert.deepEqual(qualifying, [[releaseMerge, repo.mainSha, releasedTip]])
+})
