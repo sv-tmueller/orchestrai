@@ -279,7 +279,7 @@ test('save rechecks evidence before append and leaves no lock', t => {
   const approved = selection(f.run())
   let reads = 0
   const api = (path,pages) => {
-    if (path === branches && ++reads === 2) setHead(f,'dev',approved.integration.sha)
+    if (path === branches && ++reads === 3) setHead(f,'dev',approved.integration.sha)
     return f.api(path,pages)
   }
   assert.throws(() => f.run('save',approved,undefined,api), /integration/i)
@@ -319,4 +319,20 @@ test('skill shows the verified pair at each approval and reuses old receipts', (
   for (const phrase of ['preview-only','verified branch and SHA','Copy name, repoId, backlog and integration','Existing receipts','fresh closure preview']) {
     assert.ok(guide.includes(phrase),phrase)
   }
+})
+test('a second head appearing during the final declaration read blocks closure', t => {
+  const {f,input,writes,close} = closure(t)
+  let comments = 0
+  const result = f.run('close', input, close().token, (path,pages,write) => {
+    if (write) writes.push(path)
+    const value = f.api(path,pages)
+    if (path === base + '/issues/1/comments?per_page=100') comments++
+    if (path === blobPath && comments === 2) {
+      f.rows.get(branches).push([{name:'dev',commit:{sha:treeSha}}])
+    }
+    return value
+  })
+  assert.deepEqual(writes,[])
+  assert.deepEqual(result.failed,[1])
+  assert.deepEqual(result.remaining,[1,2])
 })

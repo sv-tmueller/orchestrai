@@ -27,13 +27,16 @@ const branchNameOK = name => typeof name === 'string' && name !== '@' && !name.e
   !/[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{/.test(name) &&
   name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))
 
-export function readIntegration(api, base) {
+function integrationHeads(api, base) {
   const rows = api(base + '/branches?per_page=100', true)
   requireThat(Array.isArray(rows) && rows.every(row => branchNameOK(row?.name) && shaOK(row.commit?.sha)) &&
     new Set(rows.map(row => row.name)).size === rows.length, 'Invalid integration branch listing')
-  const candidates = rows.filter(row => row.name === 'next' || row.name === 'dev')
+  return rows.filter(row => row.name === 'next' || row.name === 'dev')
     .map(row => ({ref:'refs/heads/' + row.name,sha:row.commit.sha}))
-  const integration = resolveIntegration(candidates, sha => {
+}
+
+export function readIntegration(api, base) {
+  const integration = resolveIntegration(integrationHeads(api, base), sha => {
     const commit = api(base + '/git/commits/' + sha)
     requireThat(commit?.sha === sha && shaOK(commit.tree?.sha), 'Invalid integration commit')
     const tree = api(base + '/git/trees/' + commit.tree.sha)
@@ -53,6 +56,9 @@ export function readIntegration(api, base) {
     requireThat(bytes.length === size && bytes.toString('base64') === content, 'Invalid AGENTS.md blob bytes')
     return {mode,bytes}
   })
+  const heads = integrationHeads(api, base)
+  requireThat(heads.length === 1 && heads[0].ref === 'refs/heads/' + integration.branch &&
+    heads[0].sha === integration.sha, 'Integration heads changed during verification')
   const live = api(base + '/git/ref/heads/' + integration.branch)
   requireThat(live?.ref === 'refs/heads/' + integration.branch && live.object?.type === 'commit' &&
     live.object.sha === integration.sha, 'Integration head changed during verification')
