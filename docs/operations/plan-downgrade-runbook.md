@@ -1,5 +1,7 @@
 # Plan-downgrade runbook (Max to Pro and back)
 
+> **Historical.** See the [current operating model](../architecture/operating-model.md).
+
 ## Scope
 
 Since issue #380, Opus is the default lead on every plan tier, so there is no

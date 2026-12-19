@@ -1,5 +1,7 @@
 # Codex adapter
 
+> **Historical.** See the [current operating model](operating-model.md).
+
 The Codex adapter implements the adapter interface (spawn, detectFailure,
 retry) for the OpenAI Codex host. It lets the orchestrator team run on
 Codex with subscription auth (ChatGPT Plus/Pro), no metered API keys.

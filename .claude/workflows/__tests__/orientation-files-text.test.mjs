@@ -64,7 +64,7 @@ test('retirement milestone names the ordered stages', () => {
   assert.ok(plans)
   assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
     'Advisor (kept)', 'Guard (kept)', 'Guard readers (kept)',
-    'Dispatch removal (running)', 'Docs and release checks (planned)',
+    'Dispatch removal (kept)', 'Docs and release checks (running)',
   ])
 })
 
@@ -82,12 +82,18 @@ test('the plugin tree contains only the five local skills', () => {
   }
 })
 
+test('the retired project guides are absent', () => {
+  for (const path of ['.claude/process-core.md', '.claude/team-guide.md']) {
+    assert.ok(!existsSync(join(root, path)), path)
+  }
+})
+
 test('AGENTS.md Guardrails states the payment rule for a file with a line-cap test', () => {
   const m = agents.match(/^## Guardrails\n([\s\S]*?)(?=^## |(?![\s\S]))/m)
   assert.ok(m, 'AGENTS.md has no "## Guardrails" heading')
   const rule = m[1].replace(/\s+/g, ' ')
   for (const part of [
-    'line-cap test',
+    'line-cap test (today the advisor skill)',
     '`Pays with:`',
     'deletes',
     'script',

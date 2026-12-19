@@ -20,5 +20,5 @@ and next decision. Thomas can then choose what to do.
 1. Advisor (kept). [Local advisor plan](superpowers/plans/2026-12-19-local-advisor.md).
 2. Guard (kept). [Guard simplification plan](superpowers/plans/2026-12-19-guard-simplification.md).
 3. Guard readers (kept). [Guard readers plan](superpowers/plans/2026-12-19-guard-readers.md).
-4. Dispatch removal (running). [Dispatch removal plan](superpowers/plans/2026-12-19-dispatch-removal.md).
-5. Docs and release checks (planned).
+4. Dispatch removal (kept). [Dispatch removal plan](superpowers/plans/2026-12-19-dispatch-removal.md).
+5. Docs and release checks (running). [Documentation and release checks plan](superpowers/plans/2026-12-19-docs-release-checks.md).

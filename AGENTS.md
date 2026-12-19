@@ -71,8 +71,7 @@ application runtime, installation step, typecheck or lint.
 - Architecture decisions in docs/architecture/ are locked unless revisited.
   See docs/operations/ for operational rules. Keep in-scope docs aligned with code.
 - Change shared machinery here first and distribute it through the plugin.
-- A file with a line-cap test (today the kickoff skill, the advisor skill and
-  `.claude/team-guide.md`) is paid for, not squeezed. A change that adds lines
+- A file with a line-cap test (today the advisor skill) is paid for, not squeezed. A change that adds lines
   to one has a `Pays with:` bullet in its Approach. The bullet names the rule
   the change deletes, or the text a script replaces. Moving text to a
   reference file is not payment. Nobody rewords a rule the issue does not name
@@ -87,8 +86,11 @@ application runtime, installation step, typecheck or lint.
 - Run checks locally first and the full suite before merge, including applicable e2e.
   Keep existing CI and required checks. Run CI e2e only for ready PRs and pushes
   to main. Use cheaper checks on drafts. Set job timeouts and workflow concurrency
-  with cancel-in-progress. Keep private repos private.
+  with cancel-in-progress. Fix CI cost in the workflow. Keep private repos private.
 - Never bypass hooks or introduce an undeclared dependency. Explain new dependencies
   in the milestone PR. Never push directly to main.
 - Use plain, short English in docs, comments, commits and PRs. Avoid em dashes and
-  AI clichés. Comment only to explain a non-obvious reason.
+  AI clichés. Comment only to explain a non-obvious reason. Let the code
+  show what it does.
+- Leave the plugin version unset in both manifests. Claude Code uses the
+  commit to identify an update.

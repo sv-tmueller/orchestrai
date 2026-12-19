@@ -1,5 +1,7 @@
 # Light flow
 
+> **Historical.** See the [current operating model](operating-model.md).
+
 The one flow the Claude skills (`tm-advisor`, `tm-kickoff`) and the Hermes
 driver (`hermes-pipeline.mjs`) both follow. Design:
 `docs/superpowers/specs/2026-11-25-light-orchestrator-design.md`.

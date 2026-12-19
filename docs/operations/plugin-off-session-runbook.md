@@ -1,5 +1,7 @@
 # Plugin-off session runbook (when the guard refuses everything)
 
+> **Historical.** See the [current operating model](../architecture/operating-model.md).
+
 ## When to use it
 
 Use it when a session refuses every call after a merge reached the config

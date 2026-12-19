@@ -1,5 +1,7 @@
 # Adapter interface
 
+> **Historical.** See the [current operating model](operating-model.md).
+
 The minimal interface a host adapter must implement. It began as the
 `criticWithFallback` pattern in the removed workflow scripts.
 
