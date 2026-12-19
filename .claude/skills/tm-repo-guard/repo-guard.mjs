@@ -145,13 +145,20 @@ function protectionPath(target) {
   return `repos/${target.repo}/branches/${encodeURIComponent(target.branch)}/protection`
 }
 
+const validApp = id => id === -1 || (Number.isSafeInteger(id) && id > 0)
+const checkName = name => typeof name === 'string' && name.trim().length > 0
+
 function validProtectionBody(b) {
   if (!isObject(b) || !hasExactKeys(b, PUT_KEYS)) return false
   const rsc = b.required_status_checks
   const rpr = b.required_pull_request_reviews
   return (
     isObject(rsc) &&
-    hasExactKeys(rsc, ['strict', 'contexts']) &&
+    (hasExactKeys(rsc, ['strict', 'contexts']) ||
+      (hasExactKeys(rsc, ['strict', 'contexts', 'checks']) && rsc.contexts?.length === 0 &&
+       Array.isArray(rsc.checks) && rsc.checks.length > 0 && rsc.checks.every(c =>
+         isObject(c) && checkName(c.context) && (hasExactKeys(c, ['context']) ||
+           (hasExactKeys(c, ['context', 'app_id']) && validApp(c.app_id)))))) &&
     rsc.strict === false &&
     Array.isArray(rsc.contexts) &&
     rsc.contexts.every((c) => typeof c === 'string' && c !== '') &&
@@ -265,6 +272,17 @@ export function parseError({ stdout, stderr }) {
   return { status, message }
 }
 
+function readableApplyRule(body) {
+  const reviews = body.required_pull_request_reviews
+  return Object.hasOwn(body, 'required_status_checks') &&
+    (body.required_status_checks?.contexts ?? []).every(checkName) &&
+    [...CARRIED, 'required_signatures'].every(key =>
+    !Object.hasOwn(body, key) || typeof body[key]?.enabled === 'boolean') &&
+    (!reviews || (reviews.required_approving_review_count >= 0 &&
+      REVIEW_KEYS.slice(1).every(key => !Object.hasOwn(reviews, key) || typeof reviews[key] === 'boolean'))) &&
+    (body.required_status_checks?.checks ?? []).every(c => checkName(c.context) && (c.app_id == null || validApp(c.app_id)))
+}
+
 function readableLocalRule(body) {
   if (!['allow_force_pushes', 'allow_deletions', 'enforce_admins'].every(key => typeof body?.[key]?.enabled === 'boolean')) return false
   const reviews = body.required_pull_request_reviews
@@ -278,10 +296,10 @@ function readableLocalRule(body) {
     (checks.checks === undefined || (Array.isArray(checks.checks) && checks.checks.every(c => named(c?.context))))
 }
 
-export function classifyProtection({ code, stdout, stderr }, local = false, verified = false) {
+export function classifyProtection({ code, stdout, stderr }, local = false, verified = false, apply = false) {
   if (code === 0) {
     const body = JSON.parse(stdout)
-    if (local && !readableLocalRule(body)) return { kind: 'error', message: 'incomplete protection rule' }
+    if (local && (!readableLocalRule(body) || (apply && !readableApplyRule(body)))) return { kind: 'error', message: 'incomplete protection rule' }
     const reviews = body.required_pull_request_reviews
     if (verified && !Object.hasOwn(body, 'required_status_checks')) return { kind: 'error', message: 'missing status check settings' }
     if (verified && reviews && ['require_code_owner_reviews', 'require_last_push_approval'].some(
@@ -295,6 +313,8 @@ export function classifyProtection({ code, stdout, stderr }, local = false, veri
     return {
       kind: 'present',
       requiredChecks,
+      ...(apply && rsc.checks?.length ? { providers: rsc.checks.map(({ context, app_id }) =>
+        app_id === undefined ? { context } : { context, app_id: app_id ?? -1 }) } : {}),
       prRequired: rpr != null,
       forcePushesOff: body.allow_force_pushes?.enabled !== true,
       enforceAdmins: body.enforce_admins?.enabled === true,
@@ -318,6 +338,7 @@ export function classifyProtection({ code, stdout, stderr }, local = false, veri
     }
   }
   const { status, message } = parseError({ stdout, stderr })
+  if (apply && status === 404 && /^Branch not found$/i.test(message)) return { kind: 'error', message }
   if (status === 404 && /^Branch not (protected|found)$/i.test(message)) return { kind: 'none' }
   if (status === 403 && /upgrade to github pro|make this repository public/i.test(message)) {
     return { kind: 'unavailable', message }
@@ -420,12 +441,17 @@ const CARRY_OFF = Object.fromEntries([...CARRIED, 'dismiss_stale_reviews'].map((
 export function buildWrites(target, facts) {
   const plan = planChanges({ ...facts, profile: 'local' })
   if (plan.blocked || !plan.changes.length) return []
+  const providers = (facts.protection.providers ?? []).filter(c => plan.requiredChecks.includes(c.context))
+  const checks = [...providers, ...plan.requiredChecks.filter(name =>
+    !providers.some(c => c.context === name)).map(context => ({ context }))]
   const carry = (facts.protection.kind === 'present' && facts.protection.carry) || CARRY_OFF
   return [{
     method: 'PUT',
     path: protectionPath(target),
     body: {
-      required_status_checks: { strict: false, contexts: plan.requiredChecks },
+      required_status_checks: providers.length
+        ? { strict: false, contexts: [], checks }
+        : { strict: false, contexts: plan.requiredChecks },
       enforce_admins: true,
       required_pull_request_reviews: {
         required_approving_review_count: 0,
@@ -484,13 +510,13 @@ function completePr(pr) {
       (item.status !== 'COMPLETED' || (typeof item.conclusion === 'string' && item.conclusion.length)))
 }
 
-export function gatherFacts(call, info, requested, { profiles, local = false, verified = false } = {}) {
+export function gatherFacts(call, info, requested, { profiles, local = false, verified = false, apply = false } = {}) {
   // The response's own name is the one later calls and writes use.
   const fullName = info.full_name ?? requested
   const branch = encodeURIComponent(info.default_branch)
 
   const useLocal = local || profiles?.has(fullName.toLowerCase())
-  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]), useLocal || verified, verified)
+  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]), useLocal || verified, verified, apply)
   if (protection.kind === 'error') throw new Error(`branch protection: ${protection.message}`)
 
   const prs = parseOk(
@@ -722,6 +748,7 @@ export function runApply(run, argv, state) {
     const info = readRepo(call, requested)
     if (info.owner?.type !== 'User') return refusal(`${requested} is owned by an organization or an unknown owner type, not a user`)
     if (info.owner?.login?.toLowerCase() !== login.toLowerCase()) return refusal(`the repo owner is ${info.owner?.login}, not ${login}`)
+    if (typeof info.archived !== 'boolean') return refusal('unknown archive state')
     if (info.archived === true) return refusal(`${requested} is archived`)
     if (info.full_name?.toLowerCase() !== requested.toLowerCase()) return refusal('repo name does not match the request')
     if (typeof info.default_branch !== 'string' || !info.default_branch.trim()) return refusal('unknown default branch')
@@ -731,7 +758,7 @@ export function runApply(run, argv, state) {
     } catch (err) {
       return readFailure(`local profile list: ${err.message}`)
     }
-    facts = gatherFacts(call, info, requested, { profiles, local: true })
+    facts = gatherFacts(call, info, requested, { profiles, local: true, apply: true })
     marked = profiles.has(facts.fullName.toLowerCase())
   } catch (err) {
     return readFailure(err.message)
@@ -748,7 +775,7 @@ export function runApply(run, argv, state) {
   }
   const signed = signedCommitsRefusal(target, facts, ops)
   if (signed) return signed
-  const token = confirmToken(target, ops, profile)
+  const token = confirmToken(target, ops, { ...profile, protection: facts.protection })
   if (args.confirm === null) return { code: 0, text: planText(target, plan, ops, token, profile) }
   if (args.confirm !== token) return { code: 2, text: 'plan changed since it was shown, nothing written\n' }
 
@@ -763,7 +790,7 @@ export function runApply(run, argv, state) {
   }
   const failed = writeOps(writeGuarded(run, target), ops, lines)
   if (failed && profile) lines.push('local mark remains; retry with plain Apply')
-  return rereadAndReport(call, login, target, lines, failed, profile ? state : undefined)
+  return rereadAndReport(call, login, target, lines, failed, state, plan.requiredChecks, facts.protection.providers)
 }
 
 // Writes the ops in order and stops at the first failure. Returns whether it
@@ -788,11 +815,16 @@ function writeOps(write, ops, lines) {
 
 // Re-reads through the read guard so the printed state is what GitHub holds.
 // The exit code is 0 only when no write failed and the repo reads as set up.
-function rereadAndReport(call, login, target, lines, failed, state) {
+function rereadAndReport(call, login, target, lines, failed, state, requiredChecks, providers = []) {
   try {
-    const after = gatherFacts(call, readRepo(call, target.repo), target.repo, { local: !!state })
+    const after = gatherFacts(call, readRepo(call, target.repo), target.repo, { local: !!state, apply: true })
     if (state) {
       if (!readLocalRepos(state).has(after.fullName.toLowerCase())) throw new Error('local mark is missing')
+    }
+    if (!failed && (requiredChecks.some(name => !after.protection.requiredChecks?.includes(name)) ||
+      providers.some(({ context, app_id }) => requiredChecks.includes(context) && app_id !== undefined &&
+        !after.protection.providers?.some(c => c.context === context && c.app_id === app_id)))) {
+      throw new Error('required CI differs from the preview')
     }
     const result = evaluate(after)
     lines.push(render({ login, entries: [{ repo: target.repo, facts: after, marked: true, result }] }).trimEnd())

@@ -1699,7 +1699,7 @@ describe('runApply', () => {
           required_status_checks: {
             strict: b.required_status_checks.strict,
             contexts: b.required_status_checks.contexts,
-            checks: b.required_status_checks.contexts.map((context) => ({ context, app_id: null })),
+            checks: b.required_status_checks.checks ?? b.required_status_checks.contexts.map((context) => ({ context, app_id: null })),
           },
           enforce_admins: on(b.enforce_admins),
           required_pull_request_reviews: { ...b.required_pull_request_reviews },
@@ -1768,8 +1768,56 @@ describe('runApply', () => {
       }
     })
 
+    test('keeps required apps, including multiple providers for one check', () => {
+      const checks = [{ context: 'lint', app_id: 7 }, { context: 'lint', app_id: 8 }, { context: 'test', app_id: null }]
+      const protection = { ...SET_UP_PROTECTION, required_status_checks: {
+        strict: false, contexts: ['lint', 'test', 'orchestrai/review'], checks,
+      } }
+      const { invoke, fake, disk } = fixture({ protection })
+      const token = tokenOf(invoke().text)
+      assert.ok(token)
+      checks[0].app_id = 9
+      assert.equal(invoke('--confirm', token).code, 2)
+      assert.deepEqual(fake.state.writes, [])
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
+      assert.equal(invoke('--confirm', tokenOf(invoke().text)).code, 0)
+      assert.deepEqual(fake.state.writes[0].body.required_status_checks, {
+        strict: false, contexts: [], checks: [checks[0], checks[1], { context: 'test', app_id: -1 }],
+      })
+    })
+
+    test('a change to mark-only preview checks invalidates confirmation', () => {
+      const { invoke, fake, disk } = fixture({ protection: structuredClone(SET_UP_PROTECTION) })
+      const token = tokenOf(invoke().text)
+      fake.state.protection.required_status_checks.contexts.push('lint')
+      assert.equal(invoke('--confirm', token).code, 2)
+      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
+    })
+
+    test('unknown archive state or a missing default branch cannot authorize setup', () => {
+      for (const over of [{ repo: { archived: undefined } }, { protectionError: fail(404, 'Branch not found') }]) {
+        assert.equal(tokenOf(fixture(over).invoke().text), undefined)
+      }
+    })
+
+    test('a reread missing required CI cannot report success', () => {
+      const { invoke, fake, state } = fixture({ protection: REVIEWED_PROTECTION })
+      const token = tokenOf(invoke().text)
+      const run = (args, input) => {
+        const response = fake.run(args, input)
+        if (input) fake.state.protection.required_status_checks = null
+        return response
+      }
+      assert.equal(runApply(run, ['widget', '--confirm', token], state).code, 1)
+    })
+
     test('incomplete protection cannot authorize a local mark or replacement PUT', () => {
       for (const change of [
+        { required_status_checks: { strict: false, checks: [{ context: 'lint', app_id: '7' }] } },
+        { required_status_checks: undefined },
+        { required_status_checks: { strict: false, contexts: [' '] } },
+        { required_signatures: {} }, { lock_branch: { enabled: 'true' } },
+        { required_pull_request_reviews: { required_approving_review_count: 0, dismiss_stale_reviews: 'true' } },
         { allow_force_pushes: undefined }, { allow_deletions: {} },
         { required_pull_request_reviews: {} },
         { required_status_checks: { strict: false } },
