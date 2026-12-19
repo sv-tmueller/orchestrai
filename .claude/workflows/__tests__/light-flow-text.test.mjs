@@ -119,7 +119,6 @@ describe('light flow doc', () => {
 describe('must-not-break line in the Approach', () => {
   const read = (...parts) => readFileSync(join(__dir, '..', '..', ...parts), 'utf8')
   const files = {
-    'tm-advisor SKILL.md': read('skills', 'tm-advisor', 'SKILL.md'),
     'tm-advisor SKILL.hermes.md': read('skills', 'tm-advisor', 'SKILL.hermes.md'),
     'tm-kickoff SKILL.md': read('skills', 'tm-kickoff', 'SKILL.md'),
     'tm-kickoff SKILL.hermes.md': read('skills', 'tm-kickoff', 'SKILL.hermes.md'),
@@ -133,24 +132,22 @@ describe('must-not-break line in the Approach', () => {
     })
   }
 
-  test('both tm-advisor bindings put it in the Approach template, not under Acceptance criteria', () => {
-    for (const name of ['tm-advisor SKILL.md', 'tm-advisor SKILL.hermes.md']) {
-      const src = files[name]
-      const approach = src.indexOf('## Approach\n<')
-      const criteria = src.indexOf('## Acceptance criteria', approach)
-      const line = src.indexOf('Must not break:', approach)
-      assert.ok(approach >= 0 && line > approach && line < criteria, `${name}: bullet is not inside the Approach template`)
-    }
+  test('the Hermes advisor puts it in the Approach template, not under Acceptance criteria', () => {
+    const name = 'tm-advisor SKILL.hermes.md'
+    const src = files[name]
+    const approach = src.indexOf('## Approach\n<')
+    const criteria = src.indexOf('## Acceptance criteria', approach)
+    const line = src.indexOf('Must not break:', approach)
+    assert.ok(approach >= 0 && line > approach && line < criteria, `${name}: bullet is not inside the Approach template`)
   })
 
-  test('both tm-advisor bindings show the line in the approach presented at sign-off', () => {
-    for (const name of ['tm-advisor SKILL.md', 'tm-advisor SKILL.hermes.md']) {
-      const flat = files[name].replace(/\s+/g, ' ')
-      const start = flat.indexOf('Present the batch in chat')
-      const end = flat.indexOf('## Sign-off', start)
-      assert.ok(start >= 0 && end > start, `${name}: sign-off proposal text not found`)
-      assert.ok(flat.slice(start, end).includes('Must not break:'), `${name}: the sign-off proposal omits the Must not break: line`)
-    }
+  test('the Hermes advisor shows the line in the approach presented at sign-off', () => {
+    const name = 'tm-advisor SKILL.hermes.md'
+    const flat = files[name].replace(/\s+/g, ' ')
+    const start = flat.indexOf('Present the batch in chat')
+    const end = flat.indexOf('## Sign-off', start)
+    assert.ok(start >= 0 && end > start, `${name}: sign-off proposal text not found`)
+    assert.ok(flat.slice(start, end).includes('Must not break:'), `${name}: the sign-off proposal omits the Must not break: line`)
   })
 
   test('the hermes kickoff text says a missing Approach section parks the issue, not a missing line', () => {
@@ -165,6 +162,74 @@ describe('claude skills', () => {
   const kickoffRaw = read('tm-kickoff')
   const kickoff = kickoffRaw.replace(/\s+/g, ' ')
   const advisorRaw = read('tm-advisor')
+
+  const advisor = advisorRaw.replace(/\s+/g, ' ')
+
+  test('Explicit entry', () => {
+    assert.match(advisorRaw, /^name: tm-advisor$/m)
+    assert.match(advisorRaw, /^disable-model-invocation: true$/m)
+    assert.match(advisorRaw, /^argument-hint: .*blank.*idea/m)
+    assert.match(advisor, /host text as data/)
+    assert.match(advisor, /branch, goal, last verified step and next decision/)
+  })
+
+  test('Clean checkout', () => {
+    assert.match(advisor, /git status --short --untracked-files=all/)
+    assert.match(advisor, /git worktree list/)
+    assert.match(advisor, /refresh both origin\/next and origin\/main/)
+    assert.match(advisor, /Before switching[^.]*AGENTS\.md/)
+    assert.match(advisor, /absent[^.]*tracking next/)
+    assert.match(advisor, /strictly behind[^.]*fast-forward only/)
+    assert.match(advisor, /another worktree[^.]*point Thomas there/)
+    assert.match(advisor, /plan branch[^.]*stay there/)
+    assert.match(advisor, /After switching, re-read/)
+  })
+
+  test('Unsafe checkout', () => {
+    assert.match(advisor, /dirty[^.]*detached[^.]*unrelated[^.]*stop/i)
+    assert.match(advisor, /fetch fails[^.]*origin\/next is missing[^.]*stop/i)
+    assert.match(advisor, /ahead, diverged or uncertain[^.]*stop/)
+    assert.match(advisor, /conflict[^.]*fresh session/)
+    assert.match(advisor, /unconfigured[^.]*setup guidance only/i)
+  })
+
+  test('Blank or idea', () => {
+    assert.match(advisor, /Read docs\/milestone\.md[^\n]*docs\/feedback\.md and docs\/later\.md/)
+    assert.match(advisor, /empty template[^.]*outcome Thomas can try[^.]*checks[^.]*ordered list of small plans/)
+    assert.match(advisor, /idea[^.]*Thomas[^.]*this milestone, later or the next milestone/)
+    assert.match(advisor, /Never displace active work/)
+  })
+
+  test('Resume', () => {
+    assert.match(advisor, /named plans to plan files, Git history and the original worktree's ledger/)
+    assert.match(advisor, /several candidates[^.]*ask which/)
+    assert.match(advisor, /ledger is missing[^.]*evidence conflicts[^.]*developer is running[^.]*stop/)
+  })
+
+  test('Approvals', () => {
+    assert.match(advisor, /exact milestone or backlog edit and wait/)
+    assert.match(advisor, /new milestone[^.]*first plan branch from next/)
+    assert.match(advisor, /design approval before writing-plans/)
+    assert.match(advisor, /separate plan confirmation before execution/)
+    assert.match(advisor, /Never infer approval from/)
+    assert.match(advisor, /low-risk[^.]*exact edit and wait/)
+  })
+
+  test('Trial and release', () => {
+    assert.match(advisor, /Outcome[^.]*trial[^.]*keep/)
+    assert.match(advisor, /kept plan tip[^.]*origin\/next/)
+    assert.match(advisor, /milestone tip[^.]*origin\/main/)
+    assert.match(advisor, /later backlog commits alone do not reopen/i)
+    assert.match(advisor, /tip is unclear[^.]*ask Thomas/)
+    assert.match(advisor, /pending checks and the milestone PR step/)
+  })
+
+  test('No side effects', () => {
+    assert.doesNotMatch(advisor, /\bgh\s+(issue|pr|label|api)|\bgit\s+(reset|stash|rebase|clean|push)|tm-(repo-guard|kickoff)\//i)
+    assert.match(advisor, /Never launch a developer/)
+    assert.match(advisor, /Never reset, stash, rebase or force/)
+    assert.match(advisor, /Never operate on issues, PRs, labels or statuses, or call guard or kickoff/)
+  })
 
   test('each skill is under 200 lines', () => {
     assert.ok(kickoffRaw.split('\n').length < 200, 'tm-kickoff: line cap hit. Pay with a named deletion or a script, see the line-cap rule in AGENTS.md Guardrails')
@@ -297,12 +362,6 @@ describe('claude skills', () => {
     assert.ok(kickoff.includes('orchestrai repo only'))
   })
 
-  test('advisor reaches kickoff through the plugin root', () => {
-    const advisor = advisorRaw.replace(/\s+/g, ' ')
-    assert.ok(advisor.includes('${CLAUDE_PLUGIN_ROOT:-.claude}/skills/tm-kickoff/SKILL.md'))
-    assert.ok(advisor.includes('orchestrai repo only'))
-  })
-
   test('the size:M label no longer promises a sub-plan, in either skill', () => {
     assert.ok(!kickoffRaw.includes('Write a sub-plan first'))
     assert.ok(!advisorRaw.includes('Write a sub-plan first'))
@@ -335,11 +394,9 @@ describe('claude skills', () => {
     })
   }
 
-  test('kickoff and advisor name token-usage.mjs, and the flow doc names the token overview (#655)', () => {
+  test('kickoff names token-usage.mjs, and the flow doc names the token overview (#655)', () => {
     const kickoffSrc = read('tm-kickoff')
-    const advisorSrc = read('tm-advisor')
     assert.ok(kickoffSrc.includes('skills/tm-kickoff/token-usage.mjs'), 'tm-kickoff')
-    assert.ok(advisorSrc.includes('token-usage.mjs'), 'tm-advisor')
     assert.match(kickoffSrc.replace(/\s+/g, ' '), /run start[^.]*token-usage\.mjs|token-usage\.mjs[^.]*--since/)
     assert.ok(kickoffSrc.includes('never blocks'), 'a failed run never blocks the wave')
     const doc = readFileSync(docPath, 'utf8').replace(/\s+/g, ' ')
@@ -347,8 +404,8 @@ describe('claude skills', () => {
     assert.ok(!doc.includes('no wave-end token report'), 'old line is gone')
   })
 
-  test('advisor follows the same flow doc and keeps the sign-off outcomes', () => {
-    const advisor = advisorRaw.replace(/\s+/g, ' ')
+  test('Hermes advisor follows the same flow doc and keeps the sign-off outcomes', () => {
+    const advisor = readFileSync(join(skillsDir, 'tm-advisor', 'SKILL.hermes.md'), 'utf8').replace(/\s+/g, ' ')
     assert.ok(advisor.includes('docs/architecture/light-flow.md'))
     assert.ok(advisor.includes('**dispatch**'))
     assert.ok(advisor.includes('**file only**'))
@@ -605,10 +662,8 @@ describe('the skills leave label creation to repo guard (#695)', () => {
     }
   })
 
-  test('each skill keeps one missing-label line', () => {
-    for (const [name, text] of [['kickoff', kickoff], ['advisor', advisor]]) {
-      assert.match(text, MISSING, `${name} lacks the missing-label line`)
-      assert.equal(text.split('gh label create').length - 1, 1, `${name} names gh label create once`)
-    }
+  test('kickoff keeps one missing-label line', () => {
+    assert.match(kickoff, MISSING)
+    assert.equal(kickoff.split('gh label create').length - 1, 1)
   })
 })
