@@ -185,6 +185,16 @@ describe('claude skills', () => {
     assert.match(advisor, /After switching, re-read/)
   })
 
+  test('Checkout and fast-forward protect ignored local files', () => {
+    assert.match(advisor, /git switch --no-overwrite-ignore[^.]*tracking/)
+    assert.match(advisor, /git merge --ff-only --no-overwrite-ignore origin\/next/)
+  })
+
+  test('Current next also checks target instructions before updating', () => {
+    assert.match(advisor, /Before switching or fast-forwarding, read AGENTS\.md/)
+    assert.match(advisor, /instructions permit[^.]*fast-forward/)
+  })
+
   test('Unsafe checkout', () => {
     assert.match(advisor, /dirty[^.]*detached[^.]*unrelated[^.]*stop/i)
     assert.match(advisor, /fetch fails[^.]*origin\/next is missing[^.]*stop/i)

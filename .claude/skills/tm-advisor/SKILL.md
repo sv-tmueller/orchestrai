@@ -19,7 +19,7 @@ unknown. Ask for the first missing decision and wait.
 2. Fetch from origin to refresh both origin/next and origin/main. Verify both
    branches still exist on the remote. If the fetch fails, origin/next is missing
    or either ref cannot be verified, stop. Do not rely on cached refs.
-3. Before switching, read AGENTS.md and applicable host instructions from
+3. Before switching or fast-forwarding, read AGENTS.md and applicable host instructions from
    the target revisions (including origin/next and any local next). Respect
    current instructions too. For an unconfigured target, give setup guidance only.
    If active rules conflict, stop and ask Thomas to open next in a fresh session.
@@ -27,11 +27,13 @@ unknown. Ask for the first missing decision and wait.
    any checkout. If ahead, diverged or uncertain, stop. On a current plan
    branch, stay there. Verify its identity against the milestone below.
    From main, if next occupies another worktree, point Thomas there and stop.
-5. Only when the instructions permit it, switch from clean main to next.
-   If local next is absent, create a tracking next from origin/next.
+5. Only when the instructions permit the switch or fast-forward, proceed.
+   From clean main use `git switch --no-overwrite-ignore` for next, including
+   when local next is absent and you create a tracking next from origin/next.
    On clean next, if strictly behind, fast-forward only (`git merge --ff-only
-   origin/next`). An equal tip needs no update. After switching, re-read
-   applicable instructions before acting. Stop on any failed check or operation.
+   --no-overwrite-ignore origin/next`). An equal tip needs no update.
+   After switching, re-read applicable instructions before acting.
+   Stop on any failed check or operation.
    Never reset, stash, rebase or force.
 
 ## Choose work
