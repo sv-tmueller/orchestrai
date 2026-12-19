@@ -164,3 +164,27 @@ with a short diagnostic on stderr. Importing it performs no I/O.
 One reviewer checks Review base..HEAD under AGENTS.md. The lead records
 Outcome, rulings, deferred minors, verification and untested host behavior
 before ledger cleanup. Push and keep the branch for Thomas's trial.
+
+## Outcome
+
+The read-only resolver checks the live origin heads against refreshed
+tracking commits and validates the root AGENTS.md at the integration SHA.
+The advisor uses that evidence for next or dev and checks release history
+even after plan branch removal. OrchestrAI still uses next.
+
+Review of d24bd93..7df13dd found one problem. Commit ef23e8a lets a
+current plan resume while another worktree holds the integration branch.
+The Unsafe checkout assertion failed before the fix and passed afterward.
+The occupied worktree still blocks a switch into that branch.
+
+All 2,968 tests passed. Disposable Git repositories covered both names,
+tracking creation, fast-forwards, ignored-file collisions, stale evidence
+and a fresh clone after plan ref removal and a later backlog commit.
+Saved instructions from nine repositories passed with next and with a
+simulated dev declaration. Checkout decisions that depend on the host
+were checked as instructions. Authenticated host trials remain unverified.
+
+No scope rulings. One deferred limitation is in docs/later.md. In a clone
+restricted to fetching main, Git can reject tracking creation. The advisor
+stops and leaves the fetch configuration alone. No live branch migration,
+cleanup or plugin update took place. Thomas's keep decision is pending.

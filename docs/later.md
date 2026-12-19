@@ -1,1 +1,2 @@
 - Guard local profile: an interrupted writer can leave local-repos.json.lock behind and prevent new marks.
+- Decide how advisor should handle clones restricted to fetching main when Git refuses to create a tracking integration branch.
