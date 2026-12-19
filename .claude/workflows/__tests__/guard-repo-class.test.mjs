@@ -1086,13 +1086,21 @@ describe('lookupRepoClass: same result as Check', () => {
         [LISTING]: json([[{ full_name: 'octo/widget-api', owner: { login: 'octo' }, archived: false }]]),
       }
       const checkRun = ghFake(checkTable)
-      const printed = render(collect(checkRun.run))
+      const state = { stateDir: '/state', local: { read: () => '{"repos":["octo/widget-api"]}' } }
+      const printed = render(collect(checkRun.run, state))
       checkRun.verify()
       const printedSetUp = /^octo\/widget-api: set up$/m.test(printed)
 
       const { got } = lookup({ table: { ...answers, ...ME } })
       assert.equal(got.repoClass, expected)
-      assert.equal(got.repoClass === 'personal-set-up', printedSetUp, printed)
+      if (label === 'auto merge off') {
+        assert.equal(printedSetUp, true, printed)
+      } else {
+        assert.equal(got.repoClass === 'personal-set-up', printedSetUp, printed)
+      }
+      if (label === 'set up') {
+        assert.match(render(collect(checkRun.run)), /octo\/widget-api: not set up\n  machine mark: missing/)
+      }
     })
   }
 

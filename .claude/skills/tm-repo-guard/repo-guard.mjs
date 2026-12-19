@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { addLocalRepo, localProfiles, machineState, readLocalRepos } from '../../guard/repo-state.mjs'
+import { addLocalRepo, machineState, readLocalRepos } from '../../guard/repo-state.mjs'
 import { pathToFileURL } from 'node:url'
 
 // ---------------------------------------------------------------------------
@@ -565,13 +565,16 @@ export function collect(run, state) {
   )
   const repos = selectRepos(pages.flat(), login)
 
-  const profiles = localProfiles(state)
+  const profiles = state ? readLocalRepos(state) : new Set()
   const entries = repos.map((r) => {
     try {
-      const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name, { profiles })
-      return { repo: r.full_name, facts, result: evaluate(facts) }
+      const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name, { local: true })
+      const marked = profiles.has(facts.fullName.toLowerCase())
+      const result = evaluate(facts)
+      if (!marked && result.state === 'set up') result.state = 'not set up'
+      return { repo: r.full_name, facts, marked, result }
     } catch (err) {
-      return { repo: r.full_name, error: err.message }
+      return { repo: r.full_name, marked: profiles.has(r.full_name.toLowerCase()), error: err.message }
     }
   })
   return { login, entries }
@@ -598,15 +601,14 @@ export function render({ login, entries }) {
     lines.push('')
     if (e.error !== undefined) {
       lines.push(`${e.repo}: could not read: ${e.error}`)
+      lines.push(`  machine mark: ${e.marked ? 'present' : 'missing'}`)
       continue
     }
     const { facts, result } = e
     lines.push(`${e.repo}: ${result.state}`)
-    if (facts.profile === 'local') lines.push('  profile: local')
+    lines.push(`  machine mark: ${e.marked ? 'present' : 'missing'}`)
     lines.push(`  visibility: ${facts.visibility}`)
     lines.push(`  protection: ${PROTECTION_LABELS[facts.protection.kind]}`)
-    lines.push(`  auto merge: ${facts.allowAutoMerge ? 'on' : 'off'}`)
-    lines.push(`  squash merge: ${facts.allowSquashMerge ? 'allowed' : 'not allowed'}`)
     if (facts.protection.kind !== 'unavailable') {
       const p = facts.protection.kind === 'present' ? facts.protection : {}
       lines.push(`  applies to admins: ${p.enforceAdmins ? 'yes' : 'no'}`)
@@ -614,7 +616,6 @@ export function render({ login, entries }) {
     }
     const required = facts.protection.kind === 'present' ? facts.protection.requiredChecks : []
     lines.push(`  required checks: ${required.length > 0 ? required.join(', ') : 'none'}`)
-    lines.push(`  pipeline labels: ${facts.pipelineLabels ? 'yes' : 'no'}`)
     lines.push(`  layers: ${result.layers.join(', ')}`)
     if (result.reason) lines.push(`  blocked: ${result.reason}`)
     if (result.missing.length > 0) lines.push(`  missing: ${result.missing.join(', ')}`)
@@ -794,7 +795,7 @@ function rereadAndReport(call, login, target, lines, failed, state) {
       if (!readLocalRepos(state).has(after.fullName.toLowerCase())) throw new Error('local mark is missing')
     }
     const result = evaluate(after)
-    lines.push(render({ login, entries: [{ repo: target.repo, facts: after, result }] }).trimEnd())
+    lines.push(render({ login, entries: [{ repo: target.repo, facts: after, marked: true, result }] }).trimEnd())
     return { code: !failed && result.state === 'set up' ? 0 : 1, text: lines.join('\n') + '\n' }
   } catch (err) {
     lines.push(`could not re-read the repo: ${err.message}`)

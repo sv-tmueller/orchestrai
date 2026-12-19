@@ -985,17 +985,21 @@ describe('collect', () => {
     `api --paginate --slurp repos/octo/${name}/labels?per_page=100`,
   ]
 
-  test('Check reads the machine list once and prints only selected profiles', () => {
+  test('Check reports the machine mark separately from protection', () => {
     let reads = 0
     const state = { stateDir: '/state', local: { read(path) {
       assert.equal(path, '/state/local-repos.json')
       reads++
-      return '{"repos":["OCTO/widget-api"]}'
+      return '{"repos":["OCTO/widget-api","octo/blank-repo"]}'
     } } }
     const report = render(collect(recordingRunner().run, state))
     assert.equal(reads, 1)
-    assert.match(report, /octo\/widget-api: set up\n  profile: local/)
-    assert.equal(report.match(/profile:/g).length, 1)
+    assert.match(report, /octo\/widget-api: set up\n  machine mark: present/)
+    assert.match(report, /blank-repo: not set up\n  machine mark: present[^]*?protection: none/)
+    assert.match(report, /private-notes: blocked\n  machine mark: missing/)
+    assert.doesNotMatch(report, /pipeline labels|auto merge|squash merge|needs CI first/)
+    const unmarked = render(collect(recordingRunner().run))
+    assert.match(unmarked, /widget-api: not set up\n  machine mark: missing[^]*?protection: present/)
   })
 
   function recordingRunner(table = responses) {
@@ -1071,7 +1075,7 @@ describe('collect', () => {
     assert.deepEqual(
       result.entries.map((e) => [e.repo, e.result.state]),
       [
-        ['octo/widget-api', 'set up'],
+        ['octo/widget-api', 'not set up'],
         ['octo/private-notes', 'blocked'],
         ['octo/blank-repo', 'not set up'],
       ]
@@ -1082,12 +1086,12 @@ describe('collect', () => {
     const widget = collect(recordingRunner().run).entries.find((e) => e.repo === 'octo/widget-api')
     assert.deepEqual(widget.facts.ciChecks, ['Unit tests'])
     assert.deepEqual(widget.facts.prCheckNames, ['Unit tests', 'Version bump guard'])
-    assert.deepEqual(widget.result.notRequired, ['Version bump guard'])
-    assert.equal(widget.result.state, 'set up')
+    assert.deepEqual(widget.result.notRequired, [])
+    assert.equal(widget.result.state, 'not set up')
     assert.equal(widget.facts.allowSquashMerge, true)
   })
 
-  describe('not required: only names from PRs older than the deciding PR', () => {
+  describe('local requirements stay independent of observed PR history', () => {
     const running = (name) => ({ __typename: 'CheckRun', name, status: 'IN_PROGRESS', conclusion: null })
     const widgetWith = (prs, treeOverride) => {
       const key = 'pr list --repo octo/widget-api --state all --limit 10 --json number,isDraft,state,headRefName,statusCheckRollup'
@@ -1110,10 +1114,10 @@ describe('collect', () => {
     describe('the CI setup PR', () => {
       const setup = (state, rollup) => ({ ...pr(13, rollup), state, headRefName: 'orchestrai/ci-setup' })
 
-      test('an open CI PR whose tests failed still reads as needs CI first', () => {
+      test('an open CI PR whose tests failed adds no CI requirement', () => {
         const widget = widgetWith([setup('OPEN', [{ ...check('tests'), conclusion: 'FAILURE' }])])
         assert.deepEqual(widget.facts.ciChecks, [])
-        assert.ok(evaluate(widget.facts).missing.includes('needs CI first'))
+        assert.deepEqual(widget.result.missing, [])
       })
 
       const widgetTree = (paths, opts) => ({ 'api repos/octo/widget-api/git/trees/main?recursive=1': tree(paths, opts) })
@@ -1124,10 +1128,10 @@ describe('collect', () => {
         assert.deepEqual(widget.facts.ciChecks, ['tests'])
       })
 
-      test('a merged CI PR with no ci.yml on the default branch reads as needs CI first', () => {
+      test('a merged CI PR with no ci.yml on the default branch adds no CI requirement', () => {
         const widget = widgetWith([setup('MERGED', [check('tests')])])
         assert.deepEqual(widget.facts.ciChecks, [])
-        assert.ok(evaluate(widget.facts).missing.includes('needs CI first'))
+        assert.deepEqual(widget.result.missing, [])
         assert.equal(widget.result.state, 'not set up')
       })
 
@@ -1140,19 +1144,19 @@ describe('collect', () => {
       })
     })
 
-    test('a name only on an older PR is listed', () => {
+    test('a name only on an older PR adds no requirement', () => {
       const widget = widgetWith([pr(13, [check('Unit tests')]), pr(12, [check('Unit tests'), check('Old')])])
-      assert.deepEqual(widget.result.notRequired, ['Old'])
+      assert.deepEqual(widget.result.notRequired, [])
     })
 
-    test('unsorted PRs: only names older than the deciding PR are listed, wherever they sit in the list', () => {
+    test('unsorted PRs do not change existing protection', () => {
       const widget = widgetWith([
         pr(12, [check('Unit tests')]),
         pr(14, [check('lint')], true),
         pr(13, [check('Unit tests'), running('e2e')]),
         pr(11, [check('Old')]),
       ])
-      assert.deepEqual(widget.result.notRequired, ['Old'])
+      assert.deepEqual(widget.result.notRequired, [])
     })
 
     test('with no deciding PR nothing is listed', () => {
@@ -1168,7 +1172,7 @@ describe('collect', () => {
     assert.deepEqual(notes.facts.prCheckNames, [])
     assert.equal(notes.facts.prCount, 1)
     assert.equal(notes.result.layers.includes('ci'), false)
-    assert.equal(notes.result.layers.includes('verdicts'), true)
+    assert.equal(notes.result.layers.includes('verdicts'), false)
   })
 
   test('an empty repo counts as zero test files and none for protection', () => {
@@ -1176,7 +1180,7 @@ describe('collect', () => {
     const blank = collect(run).entries.find((e) => e.repo === 'octo/blank-repo')
     assert.equal(blank.facts.testFileCount, 0)
     assert.deepEqual(blank.facts.protection, { kind: 'none' })
-    assert.deepEqual(blank.result.flags, ['agent verdicts only, short track off'])
+    assert.deepEqual(blank.result.flags, [])
   })
 
   test('a truncated tree is reported as a lower bound', () => {
@@ -1196,6 +1200,7 @@ describe('collect', () => {
     }
     const result = collect(recordingRunner(table).run)
     const widget = result.entries.find((e) => e.repo === 'octo/widget-api')
+    assert.match(render(result), /widget-api: could not read:[^\n]*Server Error\n  machine mark: missing/)
     assert.match(widget.error, /Server Error/)
     assert.equal(widget.result, undefined)
     assert.equal(result.entries.length, 3)
@@ -1280,12 +1285,10 @@ describe('render', () => {
     assert.match(text, /flag: no tests, short track off/)
   })
 
-  test('prints protection, auto merge, required checks and pipeline labels for a set-up repo', () => {
+  test('prints protection and required checks for a set-up repo', () => {
     const text = render({ login: 'o', entries: [entry('o/a', setUp)] })
     assert.match(text, /^ {2}protection: present$/m)
-    assert.match(text, /^ {2}auto merge: on$/m)
     assert.match(text, /^ {2}required checks: Unit tests$/m)
-    assert.match(text, /^ {2}pipeline labels: no$/m)
   })
 
   test('lists every required check, including one that never runs on PRs', () => {
@@ -1301,7 +1304,7 @@ describe('render', () => {
     assert.match(text, /^ {2}required checks: none$/m)
   })
 
-  test('prints protection none, auto merge off and pipeline labels yes', () => {
+  test('prints missing protection and empty required checks', () => {
     const text = render({
       login: 'o',
       entries: [
@@ -1313,9 +1316,7 @@ describe('render', () => {
       ],
     })
     assert.match(text, /^ {2}protection: none$/m)
-    assert.match(text, /^ {2}auto merge: off$/m)
     assert.match(text, /^ {2}required checks: none$/m)
-    assert.match(text, /^ {2}pipeline labels: yes$/m)
   })
 
   test('prints protection as not available on the current plan', () => {
@@ -1333,18 +1334,16 @@ describe('render', () => {
     assert.match(text, /^ {2}required checks: none$/m)
   })
 
-  test('prints applies to admins, up to date required and squash merge', () => {
+  test('prints applies to admins and up to date required', () => {
     const strictOn = { kind: 'present', requiredChecks: [], prRequired: true, forcePushesOff: true, enforceAdmins: true, strict: true }
     const on = render({ login: 'o', entries: [entry('o/a', setUp, { protection: strictOn })] })
     assert.match(on, /^ {2}applies to admins: yes$/m)
     assert.match(on, /^ {2}up to date required: yes$/m)
-    assert.match(on, /^ {2}squash merge: allowed$/m)
 
     const protection = { kind: 'present', requiredChecks: [], prRequired: true, forcePushesOff: true, enforceAdmins: false, strict: false }
     const off = render({ login: 'o', entries: [entry('o/a', setUp, { protection, allowSquashMerge: false })] })
     assert.match(off, /^ {2}applies to admins: no$/m)
     assert.match(off, /^ {2}up to date required: no$/m)
-    assert.match(off, /^ {2}squash merge: not allowed$/m)
 
     const none = render({ login: 'o', entries: [entry('o/a', setUp, { protection: { kind: 'none' } })] })
     assert.match(none, /^ {2}applies to admins: no$/m)
@@ -1358,7 +1357,6 @@ describe('render', () => {
     })
     assert.doesNotMatch(text, /applies to admins/)
     assert.doesNotMatch(text, /up to date required/)
-    assert.match(text, /^ {2}squash merge: allowed$/m)
   })
 
   test('prints the not-required line only when names exist', () => {
@@ -1794,7 +1792,7 @@ describe('runApply', () => {
       assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
       const result = invoke('--local', '--confirm', token)
       assert.equal(result.code, 0, result.text)
-      assert.match(result.text, /set up\n  profile: local/)
+      assert.match(result.text, /set up\n  machine mark: present/)
       assert.deepEqual(JSON.parse(disk.raw).repos, ['octo/widget', 'other/keep'])
       assert.equal(invoke('--local', '--confirm', token).code, 2)
       assert.match(invoke().text, /nothing to change/)

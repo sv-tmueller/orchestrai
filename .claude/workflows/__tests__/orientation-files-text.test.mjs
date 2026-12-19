@@ -62,8 +62,8 @@ test('retirement milestone names the ordered stages', () => {
   assert.match(milestone, /^## Done means$/m)
   const plans = milestone.split('## Plans')[1]
   assert.ok(plans)
-  assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:running|planned)\))/gm)].map(m => m[1]), [
-    'Advisor (running)', 'Guard (planned)', 'Guard readers (planned)',
+  assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
+    'Advisor (kept)', 'Guard (running)', 'Guard readers (planned)',
     'Dispatch removal (planned)', 'Docs and release checks (planned)',
   ])
 })
