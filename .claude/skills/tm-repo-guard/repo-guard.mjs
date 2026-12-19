@@ -274,34 +274,31 @@ export function parseError({ stdout, stderr }) {
 
 function readableApplyRule(body) {
   const reviews = body.required_pull_request_reviews
-  return Object.hasOwn(body, 'required_status_checks') &&
-    (body.required_status_checks?.contexts ?? []).every(checkName) &&
-    [...CARRIED, 'required_signatures'].every(key =>
+  return [...CARRIED, 'required_signatures'].every(key =>
     !Object.hasOwn(body, key) || typeof body[key]?.enabled === 'boolean') &&
-    (!reviews || (reviews.required_approving_review_count >= 0 &&
-      REVIEW_KEYS.slice(1).every(key => !Object.hasOwn(reviews, key) || typeof reviews[key] === 'boolean'))) &&
-    (body.required_status_checks?.checks ?? []).every(c => checkName(c.context) && (c.app_id == null || validApp(c.app_id)))
+    (!reviews || REVIEW_KEYS.slice(1).every(key => !Object.hasOwn(reviews, key) || typeof reviews[key] === 'boolean'))
 }
 
-function readableLocalRule(body) {
+function readableProtection(body) {
   if (!['allow_force_pushes', 'allow_deletions', 'enforce_admins'].every(key => typeof body?.[key]?.enabled === 'boolean')) return false
   const reviews = body.required_pull_request_reviews
-  if (reviews != null && !Number.isInteger(reviews.required_approving_review_count)) return false
+  if (reviews != null && (!Number.isInteger(reviews.required_approving_review_count) || reviews.required_approving_review_count < 0 ||
+    ['require_code_owner_reviews', 'require_last_push_approval'].some(
+      key => Object.hasOwn(reviews, key) && typeof reviews[key] !== 'boolean'))) return false
   const checks = body.required_status_checks
-  if (checks == null) return true
-  const named = name => typeof name === 'string' && name.length > 0
-  return typeof checks.strict === 'boolean' &&
+  if (checks === null) return true
+  return typeof checks?.strict === 'boolean' &&
     (Array.isArray(checks.contexts) || Array.isArray(checks.checks)) &&
-    (checks.contexts === undefined || (Array.isArray(checks.contexts) && checks.contexts.every(named))) &&
-    (checks.checks === undefined || (Array.isArray(checks.checks) && checks.checks.every(c => named(c?.context))))
+    (checks.contexts === undefined || (Array.isArray(checks.contexts) && checks.contexts.every(checkName))) &&
+    (checks.checks === undefined || (Array.isArray(checks.checks) &&
+      checks.checks.every(c => checkName(c?.context) && (c.app_id == null || validApp(c.app_id)))))
 }
 
-export function classifyProtection({ code, stdout, stderr }, local = false, verified = false, apply = false) {
+export function classifyProtection({ code, stdout, stderr }, { verified = false, apply = false } = {}) {
   if (code === 0) {
     const body = JSON.parse(stdout)
-    if (local && (!readableLocalRule(body) || (apply && !readableApplyRule(body)))) return { kind: 'error', message: 'incomplete protection rule' }
+    if (!readableProtection(body) || (apply && !readableApplyRule(body))) return { kind: 'error', message: 'incomplete protection rule' }
     const reviews = body.required_pull_request_reviews
-    if (verified && !Object.hasOwn(body, 'required_status_checks')) return { kind: 'error', message: 'missing status check settings' }
     if (verified && reviews && ['require_code_owner_reviews', 'require_last_push_approval'].some(
       key => typeof reviews[key] !== 'boolean')) return { kind: 'error', message: 'incomplete review settings' }
     const rsc = body.required_status_checks ?? {}
@@ -366,45 +363,29 @@ export function countTestFiles(paths) {
   return n
 }
 
-export function hasPipelineLabels(names) {
-  return names.includes('in-progress') && names.includes('needs-human')
-}
-
-// ---------------------------------------------------------------------------
-const VERDICT_CHECKS = ['orchestrai/review']
+const VERDICT_CHECK = 'orchestrai/review'
 
 const BLOCKED_REASON = 'branch protection is not available on the current plan'
 
-// Decides for both Check and Apply: one rule, so Check can never call a repo
-// set up while Apply would still change it. One deliberate exception: Check does
-// not count missing flow labels as a gap, because a repo that is not set up is
-// closed to writes (decide.mjs), and the labels come with the first Apply (#651).
 export function planChanges(facts) {
   const { protection } = facts
-  const local = facts.profile === 'local'
   // An existing rule may require one gate that covers several observed jobs.
-  const source = local && protection?.kind === 'present' ? protection.requiredChecks : facts.ciChecks
-  const checks = local ? (Array.isArray(source) ? source : []).filter(n => !VERDICT_CHECKS.includes(n)) : facts.ciChecks
-  const ci = checks.length > 0
-  const verdicts = !local && facts.pipelineLabels === true
-  const layers = ['base', ...(ci ? ['ci'] : []), ...(verdicts ? ['verdicts'] : [])]
-  const requiredChecks = [...new Set([...checks, ...(verdicts ? VERDICT_CHECKS : [])])].sort()
-  // Only names from PRs older than the deciding one: a name on a newer PR that is
-  // still running or a draft has not stopped running, it has not finished yet.
-  const notRequired = local ? [] : facts.olderCheckNames.filter((n) => !facts.ciChecks.includes(n)).sort()
+  const source = protection?.kind === 'present' ? protection.requiredChecks : facts.ciChecks
+  const checks = (Array.isArray(source) ? source : []).filter(n => n !== VERDICT_CHECK)
+  const requiredChecks = [...new Set(checks)].sort()
+  const layers = ['base', ...(requiredChecks.length > 0 ? ['ci'] : [])]
 
   let blocked = protection?.kind === 'unavailable' ? BLOCKED_REASON : null
-  if (local && !facts.defaultBranch) blocked = 'unknown default branch'
-  if (local && !blocked && protection?.kind !== 'none') {
+  if (!blocked && !facts.defaultBranch) blocked = 'unknown default branch'
+  if (!blocked && protection?.kind !== 'none') {
     const verified = protection?.kind === 'present' && Array.isArray(protection.requiredChecks) &&
       ['prRequired', 'noApprovalNeeded', 'forcePushesOff', 'deletionsOff', 'enforceAdmins', 'strict']
         .every(key => typeof protection[key] === 'boolean')
     if (!verified) blocked = 'could not read protection'
   }
-  const needsCi = !local && facts.testFileCount > 0 && !ci
 
   const changes = []
-  if ((!local || !blocked) && (protection.kind === 'none' || protection.kind === 'present')) {
+  if (!blocked) {
     // No protection reads as every item off.
     const p = protection.kind === 'present' ? protection : null
     const have = p?.requiredChecks ?? []
@@ -418,23 +399,13 @@ export function planChanges(facts) {
     for (const name of requiredChecks) if (!have.includes(name)) changes.push(`required check: ${name}`)
     for (const name of have) if (!requiredChecks.includes(name)) changes.push(`stop requiring: ${name}`)
   }
-  if (!local && !facts.allowAutoMerge) changes.push('auto merge on')
-  if (!local && !facts.allowSquashMerge) changes.push('squash merge allowed')
-
-  const flags = []
-  if (!local && facts.testFileCount === 0 && !facts.testFilesTruncated) {
-    flags.push(ci ? 'no tests, short track off' : 'agent verdicts only, short track off')
-  }
-
-  return { blocked, needsCi, changes, requiredChecks, notRequired, layers, flags }
+  return { blocked, changes, requiredChecks, layers }
 }
 
 export function evaluate(facts) {
-  const plan = planChanges(facts)
-  const missing = plan.needsCi ? [...plan.changes, 'needs CI first'] : plan.changes
-  const base = { missing, flags: plan.flags, layers: plan.layers, notRequired: plan.notRequired }
-  if (plan.blocked) return { state: 'blocked', reason: plan.blocked, ...base }
-  return { state: missing.length > 0 ? 'not set up' : 'set up', ...base }
+  const { blocked, changes: missing, layers } = planChanges(facts)
+  if (blocked) return { state: 'blocked', reason: blocked, missing, layers }
+  return { state: missing.length > 0 ? 'not set up' : 'set up', missing, layers }
 }
 
 export function localReadiness(facts, marked) {
@@ -445,7 +416,7 @@ export function localReadiness(facts, marked) {
 
 const CARRY_OFF = Object.fromEntries([...CARRIED, 'dismiss_stale_reviews'].map((k) => [k, false]))
 export function buildWrites(target, facts) {
-  const plan = planChanges({ ...facts, profile: 'local' })
+  const plan = planChanges(facts)
   if (plan.blocked || !plan.changes.length) return []
   const providers = (facts.protection.providers ?? []).filter(c => plan.requiredChecks.includes(c.context))
   const checks = [...providers, ...plan.requiredChecks.filter(name =>
@@ -516,13 +487,12 @@ function completePr(pr) {
       (item.status !== 'COMPLETED' || (typeof item.conclusion === 'string' && item.conclusion.length)))
 }
 
-export function gatherFacts(call, info, requested, { profiles, local = false, verified = false, apply = false } = {}) {
+export function gatherFacts(call, info, requested, { verified = false, apply = false } = {}) {
   // The response's own name is the one later calls and writes use.
   const fullName = info.full_name ?? requested
   const branch = encodeURIComponent(info.default_branch)
 
-  const useLocal = local || profiles?.has(fullName.toLowerCase())
-  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]), useLocal || verified, verified, apply)
+  const protection = classifyProtection(call(['api', `repos/${fullName}/branches/${branch}/protection`]), { verified, apply })
   if (protection.kind === 'error') throw new Error(`branch protection: ${protection.message}`)
 
   const prs = parseOk(
@@ -555,34 +525,25 @@ export function gatherFacts(call, info, requested, { profiles, local = false, ve
     'labels'
   )
 
-  if (verified && (!Array.isArray(labelPages) || !labelPages.length || !labelPages.every(page =>
-    Array.isArray(page) && page.every(label => typeof label?.name === 'string' && label.name.length)))) {
+  if (!Array.isArray(labelPages) || (verified && (!labelPages.length || !labelPages.every(page =>
+    Array.isArray(page) && page.every(label => typeof label?.name === 'string' && label.name.length))))) {
     throw new Error('incomplete labels')
   }
-  const labels = labelPages.flat()
 
   // A truncated listing cannot prove the file is there, so it does not count.
   const ciFileOnDefault = !testFilesTruncated && treePaths.includes(CI_FILE)
-  const deciding = newestChecks(prs, ciFileOnDefault)
-  const older = deciding.pr === null ? [] : prs.filter((p) => p.number < deciding.pr)
+  const { names: ciChecks } = newestChecks(prs, ciFileOnDefault)
 
   return {
     fullName,
-    ...(useLocal ? { profile: 'local' } : {}),
     defaultBranch: info.default_branch,
     visibility: info.private ? 'private' : 'public',
-    allowAutoMerge: info.allow_auto_merge === true,
-    allowSquashMerge: info.allow_squash_merge === true,
     protection,
     prCount: prs.length,
     prCheckNames: prCheckNames(prs),
-    olderCheckNames: prCheckNames(older),
-    ciChecks: deciding.names,
-    decidingPr: deciding.pr,
+    ciChecks,
     testFileCount,
     testFilesTruncated,
-    treePaths,
-    pipelineLabels: hasPipelineLabels(labels.map((l) => l.name)),
   }
 }
 
@@ -600,7 +561,7 @@ export function collect(run, state) {
   const profiles = state ? readLocalRepos(state) : new Set()
   const entries = repos.map((r) => {
     try {
-      const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name, { local: true })
+      const facts = gatherFacts(call, readRepo(call, r.full_name), r.full_name)
       const marked = profiles.has(facts.fullName.toLowerCase())
       return { repo: r.full_name, facts, marked, result: localReadiness(facts, marked) }
     } catch (err) {
@@ -649,11 +610,9 @@ export function render({ login, entries }) {
     lines.push(`  layers: ${result.layers.join(', ')}`)
     if (result.reason) lines.push(`  blocked: ${result.reason}`)
     if (result.missing.length > 0) lines.push(`  missing: ${result.missing.join(', ')}`)
-    if (result.notRequired?.length > 0) lines.push(`  not required: no longer runs: ${result.notRequired.join(', ')}`)
     const names = facts.prCheckNames.length > 0 ? facts.prCheckNames.join(', ') : 'none'
     lines.push(`  PR checks (${facts.prCount} PR${facts.prCount === 1 ? '' : 's'} read): ${names}`)
     lines.push(`  test files: ${facts.testFilesTruncated ? 'at least ' : ''}${facts.testFileCount}`)
-    for (const flag of result.flags) lines.push(`  flag: ${flag}`)
   }
   return lines.join('\n') + '\n'
 }
@@ -711,7 +670,6 @@ function planText(target, plan, ops, token, profile) {
     for (const c of plan.changes) lines.push(`  ${c}`)
   }
   lines.push(`required checks after apply: ${plan.requiredChecks.length > 0 ? plan.requiredChecks.join(', ') : 'none'}`)
-  if (plan.notRequired.length > 0) lines.push(`not required: no longer runs: ${plan.notRequired.join(', ')}`)
   lines.push('writes:')
   for (const op of ops) lines.push(`  ${opText(op)}`)
   lines.push(`confirm token: ${token}`)
@@ -762,7 +720,7 @@ export function runApply(run, argv, state) {
     } catch (err) {
       return readFailure(`local profile list: ${err.message}`)
     }
-    facts = gatherFacts(call, info, requested, { profiles, local: true, apply: true })
+    facts = gatherFacts(call, info, requested, { apply: true })
     marked = profiles.has(facts.fullName.toLowerCase())
   } catch (err) {
     return readFailure(err.message)
@@ -821,7 +779,7 @@ function writeOps(write, ops, lines) {
 // The exit code is 0 only when no write failed and the repo reads as set up.
 function rereadAndReport(call, login, target, lines, failed, state, requiredChecks, providers = []) {
   try {
-    const after = gatherFacts(call, readRepo(call, target.repo), target.repo, { local: !!state, apply: true })
+    const after = gatherFacts(call, readRepo(call, target.repo), target.repo, { apply: true })
     if (state) {
       if (!readLocalRepos(state).has(after.fullName.toLowerCase())) throw new Error('local mark is missing')
     }

@@ -75,7 +75,7 @@ export function openGuardSession({ policyText, expectedRepo, run }) {
   let repoClass = info.owner.type === 'Organization' ? 'organization' : 'personal-not-set-up'
   if (entry) {
     if (read(call, 'user')?.login?.toLowerCase() !== info.owner.login.toLowerCase()) throw new Error('unverified personal owner')
-    const settings = gatherFacts(call, info, repo, { local: true, verified: true })
+    const settings = gatherFacts(call, info, repo, { verified: true })
     if (settings.protection.kind !== 'present') throw new Error('cannot verify branch protection')
     if (evaluate(settings).state === 'set up') repoClass = 'personal-set-up'
   }

@@ -25,7 +25,6 @@ import {
   newestChecks,
   classifyProtection,
   countTestFiles,
-  hasPipelineLabels,
   planChanges,
   evaluate,
   collect,
@@ -380,6 +379,14 @@ describe('classifyProtection', () => {
     dismiss_stale_reviews: false,
   }
 
+  const parse = (over = {}) => classifyProtection({ code: 0, stdout: JSON.stringify({
+    required_status_checks: null,
+    allow_force_pushes: { enabled: false },
+    allow_deletions: { enabled: false },
+    enforce_admins: { enabled: true },
+    ...over,
+  }) })
+
   test('exit 0 is present, with the union of both required-check shapes', () => {
     const body = {
       required_status_checks: {
@@ -391,7 +398,7 @@ describe('classifyProtection', () => {
       allow_force_pushes: { enabled: false },
       enforce_admins: { enabled: true },
     }
-    assert.deepEqual(classifyProtection({ code: 0, stdout: JSON.stringify(body) }), {
+    assert.deepEqual(parse(body), {
       kind: 'present',
       requiredChecks: ['Unit tests', 'Version bump guard', 'lint'],
       prRequired: true,
@@ -406,53 +413,52 @@ describe('classifyProtection', () => {
   })
 
   test('signaturesRequired is true only when required_signatures.enabled is true', () => {
-    const read = (body) => classifyProtection({ code: 0, stdout: JSON.stringify(body) }).signaturesRequired
+    const read = (body) => parse(body).signaturesRequired
     assert.deepEqual(
       [read({ required_signatures: { enabled: true } }), read({ required_signatures: { enabled: false } }), read({})],
       [true, false, false]
     )
   })
 
-  test('enforce_admins counts only when enabled is true', () => {
-    const off = classifyProtection({ code: 0, stdout: JSON.stringify({ enforce_admins: { enabled: false } }) })
-    const absent = classifyProtection({ code: 0, stdout: '{}' })
-    assert.equal(off.enforceAdmins, false)
-    assert.equal(absent.enforceAdmins, false)
+  test('reads enabled protection settings and rejects omitted toggles', () => {
+    const rule = parse({
+      enforce_admins: { enabled: false },
+      allow_deletions: { enabled: true },
+      allow_force_pushes: { enabled: true },
+    })
+    assert.equal(rule.enforceAdmins, false)
+    assert.equal(rule.deletionsOff, false)
+    assert.equal(rule.forcePushesOff, false)
+    for (const key of ['enforce_admins', 'allow_deletions', 'allow_force_pushes']) {
+      assert.equal(parse({ [key]: undefined }).kind, 'error')
+    }
   })
 
-  test('strict is true only when required_status_checks.strict is true, and a null block is false', () => {
-    const on = classifyProtection({ code: 0, stdout: JSON.stringify({ required_status_checks: { strict: true } }) })
-    const off = classifyProtection({ code: 0, stdout: JSON.stringify({ required_status_checks: { strict: false } }) })
-    const nul = classifyProtection({ code: 0, stdout: JSON.stringify({ required_status_checks: null }) })
+  test('status checks must show strict setting, and null is valid', () => {
+    const on = parse({ required_status_checks: { strict: true, contexts: ['lint'] } })
+    const off = parse({ required_status_checks: { strict: false, contexts: ['lint'] } })
+    const nul = parse({ required_status_checks: null })
     assert.deepEqual([on.strict, off.strict, nul.strict], [true, false, false])
   })
 
-  test('deletions are on only when allow_deletions.enabled is true', () => {
-    const on = classifyProtection({ code: 0, stdout: JSON.stringify({ allow_deletions: { enabled: true } }) })
-    const absent = classifyProtection({ code: 0, stdout: '{}' })
-    assert.deepEqual([on.deletionsOff, absent.deletionsOff], [false, true])
-  })
-
   test('no approval is needed only at count 0 with no code-owner review and no last-push approval', () => {
-    const body = (rpr) => JSON.stringify({ required_pull_request_reviews: rpr })
-    const at = (rpr) => classifyProtection({ code: 0, stdout: body(rpr) }).noApprovalNeeded
-    assert.equal(at({ required_approving_review_count: 0 }), true)
-    assert.equal(at({}), true)
-    assert.equal(at({ required_approving_review_count: 1 }), false)
-    assert.equal(at({ required_approving_review_count: 0, require_code_owner_reviews: true }), false)
-    assert.equal(at({ required_approving_review_count: 0, require_last_push_approval: true }), false)
+    const at = (reviews) => parse({ required_pull_request_reviews: reviews })
+    assert.equal(at({ required_approving_review_count: 0 }).noApprovalNeeded, true)
+    assert.equal(at({}).kind, 'error')
+    assert.equal(at({ required_approving_review_count: 1 }).noApprovalNeeded, false)
+    assert.equal(at({ required_approving_review_count: 0, require_code_owner_reviews: true }).noApprovalNeeded, false)
+    assert.equal(at({ required_approving_review_count: 0, require_last_push_approval: true }).noApprovalNeeded, false)
   })
 
   test('carry holds the six values Apply copies over', () => {
-    const body = {
-      required_pull_request_reviews: { dismiss_stale_reviews: true },
+    const got = parse({
+      required_pull_request_reviews: { required_approving_review_count: 0, dismiss_stale_reviews: true },
       required_linear_history: { enabled: true },
       required_conversation_resolution: { enabled: true },
       block_creations: { enabled: true },
       lock_branch: { enabled: true },
       allow_fork_syncing: { enabled: true },
-    }
-    const got = classifyProtection({ code: 0, stdout: JSON.stringify(body) })
+    })
     assert.deepEqual(got.carry, {
       required_linear_history: true,
       required_conversation_resolution: true,
@@ -465,17 +471,24 @@ describe('classifyProtection', () => {
 
   test('a PR is not required when required_pull_request_reviews is null or absent', () => {
     for (const body of [{ required_pull_request_reviews: null }, {}]) {
-      const got = classifyProtection({ code: 0, stdout: JSON.stringify(body) })
+      const got = parse(body)
       assert.equal(got.prRequired, false)
       assert.deepEqual(got.requiredChecks, [])
     }
   })
 
-  test('force pushes are on only when allow_force_pushes.enabled is true', () => {
-    const on = classifyProtection({ code: 0, stdout: JSON.stringify({ allow_force_pushes: { enabled: true } }) })
-    const absent = classifyProtection({ code: 0, stdout: '{}' })
-    assert.equal(on.forcePushesOff, false)
-    assert.equal(absent.forcePushesOff, true)
+  test('missing status evidence and malformed check entries cannot verify protection', () => {
+    const body = {
+      required_pull_request_reviews: { required_approving_review_count: 0 },
+      allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false }, enforce_admins: { enabled: true },
+    }
+    const read = value => classifyProtection({ code: 0, stdout: JSON.stringify(value) })
+    assert.equal(read(body).kind, 'error')
+    assert.equal(read({ ...body, required_status_checks: null }).kind, 'present')
+    for (const checks of [{ contexts: [' '] }, { checks: [{ context: ' ' }] },
+      { checks: [{ context: 'lint', app_id: 0 }] }, { checks: [{ context: 'lint', app_id: '42' }] }]) {
+      assert.equal(read({ ...body, required_status_checks: { strict: false, ...checks } }).kind, 'error')
+    }
   })
 
   test('404 Branch not protected is none', () => {
@@ -545,18 +558,6 @@ describe('countTestFiles', () => {
   })
 })
 
-describe('hasPipelineLabels', () => {
-  test('needs both in-progress and needs-human', () => {
-    assert.equal(hasPipelineLabels(['in-progress', 'needs-human', 'bug']), true)
-    assert.equal(hasPipelineLabels(['in-progress', 'phase:developer']), false)
-    assert.equal(hasPipelineLabels(['needs-human']), false)
-    assert.equal(hasPipelineLabels([]), false)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// workflowTriggers (issue #579)
-// ---------------------------------------------------------------------------
 const CARRY_FALSE = {
   required_linear_history: false,
   required_conversation_resolution: false,
@@ -565,18 +566,7 @@ const CARRY_FALSE = {
   allow_fork_syncing: false,
   dismiss_stale_reviews: false,
 }
-// The six labels apply creates. The values are copied here on
-// purpose: a change to the script's table has to show up as a test failure.
-const LABELS = [
-  { name: 'size:S', color: 'c2e0c6', description: 'Under 1 hour. One focused change.' },
-  { name: 'size:M', color: 'BFD4F2', description: '1 to 3 hours.' },
-  { name: 'size:L', color: 'F9D0C4', description: '4 to 6 hours. Split or checkpoint.' },
-  { name: 'size:XL', color: 'D93F0B', description: 'About 8 hours. Too big. Split it.' },
-  { name: 'in-progress', color: 'FBCA04', description: 'Package dispatched by /kickoff; resume, do not restart.' },
-  { name: 'needs-human', color: 'B60205', description: 'Agent loop exhausted or blocked; human decision needed.' },
-]
-// A label as GitHub reports it, with the fields Apply compares.
-const have = (l, over = {}) => ({ name: l.name, color: l.color, description: l.description, ...over })
+const OLD_LABEL = { name: 'size:S', color: 'c2e0c6', description: 'Under 1 hour. One focused change.' }
 const PROTECTED = {
   kind: 'present',
   requiredChecks: ['Unit tests'],
@@ -589,19 +579,15 @@ const PROTECTED = {
   carry: CARRY_FALSE,
 }
 const baseFacts = (over = {}) => ({
+  defaultBranch: 'main',
   visibility: 'public',
-  allowAutoMerge: true,
-  allowSquashMerge: true,
   protection: PROTECTED,
   prCheckNames: ['Unit tests'],
-  olderCheckNames: [],
   ciChecks: ['Unit tests'],
   testFileCount: 5,
-  pipelineLabels: false,
-  labels: [],
   ...over,
 })
-const NO_CI = { ciChecks: [], prCheckNames: [], olderCheckNames: [], protection: { ...PROTECTED, requiredChecks: [] } }
+const NO_CI = { ciChecks: [], prCheckNames: [], protection: { ...PROTECTED, requiredChecks: [] } }
 
 // One entry per case that the plan must tell apart.
 const FIXTURES = {
@@ -613,21 +599,8 @@ const FIXTURES = {
   'deletion on': baseFacts({ protection: { ...PROTECTED, deletionsOff: false } }),
   'not applied to admins': baseFacts({ protection: { ...PROTECTED, enforceAdmins: false } }),
   'strict on': baseFacts({ protection: { ...PROTECTED, strict: true } }),
-  'auto merge off': baseFacts({ allowAutoMerge: false }),
-  'squash off': baseFacts({ allowSquashMerge: false }),
-  'check not required': baseFacts({ ciChecks: ['Unit tests', 'lint'], prCheckNames: ['Unit tests', 'lint'] }),
-  'required check no longer runs': baseFacts({
-    ...NO_CI,
-    testFileCount: 0,
-    protection: { ...PROTECTED, requiredChecks: ['Gone'] },
-  }),
-  'needs CI first': baseFacts(NO_CI),
-  blocked: baseFacts({ protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' }, allowAutoMerge: false }),
-  'verdicts on, not required': baseFacts({ pipelineLabels: true }),
-  'verdicts on, required': baseFacts({
-    pipelineLabels: true,
-    protection: { ...PROTECTED, requiredChecks: ['Unit tests', 'orchestrai/review'] },
-  }),
+  'observed check is not required': baseFacts({ ciChecks: ['Unit tests', 'lint'] }),
+  blocked: baseFacts({ protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' } }),
   'copied fields set': baseFacts({
     protection: {
       ...PROTECTED,
@@ -647,14 +620,12 @@ describe('planChanges', () => {
   test('fully set up has no changes', () => {
     const got = planChanges(baseFacts())
     assert.equal(got.blocked, null)
-    assert.equal(got.needsCi, false)
     assert.deepEqual(got.changes, [])
     assert.deepEqual(got.requiredChecks, ['Unit tests'])
-    assert.deepEqual(got.notRequired, [])
     assert.deepEqual(got.layers, ['base', 'ci'])
   })
 
-  test('no protection lists every protection item, in order, then the settings', () => {
+  test('no protection lists every protection item and the observed checks', () => {
     const got = planChanges(baseFacts({ protection: { kind: 'none' }, allowAutoMerge: false, allowSquashMerge: false }))
     assert.deepEqual(got.changes, [
       'branch protection',
@@ -663,8 +634,6 @@ describe('planChanges', () => {
       'deletion off',
       'applies to admins',
       'required check: Unit tests',
-      'auto merge on',
-      'squash merge allowed',
     ])
   })
 
@@ -685,6 +654,7 @@ describe('planChanges', () => {
         required_status_checks: { strict: false, contexts: ['Unit tests'] },
         required_pull_request_reviews: { required_approving_review_count: 0, require_code_owner_reviews: true },
         allow_force_pushes: { enabled: false },
+        allow_deletions: { enabled: false },
         enforce_admins: { enabled: true },
       }),
     })
@@ -709,102 +679,22 @@ describe('planChanges', () => {
     assert.ok(!planChanges(baseFacts({ protection: { kind: 'none' } })).changes.some((c) => /up to date/.test(c)))
   })
 
-  test('a null required_status_checks block reads as not strict and no checks required', () => {
-    const protection = classifyProtection({
-      code: 0,
-      stdout: JSON.stringify({
-        required_status_checks: null,
-        required_pull_request_reviews: {},
-        allow_force_pushes: { enabled: false },
-        enforce_admins: { enabled: true },
-      }),
-    })
-    assert.deepEqual(planChanges(baseFacts({ protection })).changes, ['required check: Unit tests'])
-  })
-
-  test('auto merge off', () => {
-    assert.deepEqual(planChanges(FIXTURES['auto merge off']).changes, ['auto merge on'])
-  })
-
-  test('squash off', () => {
-    assert.deepEqual(planChanges(FIXTURES['squash off']).changes, ['squash merge allowed'])
-  })
-
-  test('a current check that is not required', () => {
-    const got = planChanges(FIXTURES['check not required'])
-    assert.deepEqual(got.changes, ['required check: lint'])
-    assert.deepEqual(got.requiredChecks, ['Unit tests', 'lint'])
-  })
-
-  test('a required check that no longer runs is dropped, and named when older PRs show it', () => {
-    const facts = baseFacts({
-      ciChecks: ['Unit tests'],
-      prCheckNames: ['Unit tests', 'Version bump guard'],
-      olderCheckNames: ['Unit tests', 'Version bump guard'],
-      protection: { ...PROTECTED, requiredChecks: ['Unit tests', 'Version bump guard'] },
-    })
-    const got = planChanges(facts)
-    assert.deepEqual(got.changes, ['stop requiring: Version bump guard'])
+  test('observed jobs add no requirement to an existing rule', () => {
+    const got = planChanges(FIXTURES['observed check is not required'])
+    assert.deepEqual(got.changes, [])
     assert.deepEqual(got.requiredChecks, ['Unit tests'])
-    assert.deepEqual(got.notRequired, ['Version bump guard'])
   })
 
-  test('a name seen only on older PRs that is not required is no change, but is named', () => {
-    const got = planChanges(baseFacts({ olderCheckNames: ['Unit tests', 'Zeta', 'Alpha'] }))
+  test('an existing rule with no required checks stays that way', () => {
+    const got = planChanges(baseFacts({ protection: { ...PROTECTED, requiredChecks: [] } }))
     assert.deepEqual(got.changes, [])
-    assert.deepEqual(got.notRequired, ['Alpha', 'Zeta'])
+    assert.deepEqual(got.requiredChecks, [])
   })
 
-  test('notRequired comes from the older PRs only, not from the display list of every PR', () => {
-    const got = planChanges(baseFacts({ prCheckNames: ['Unit tests', 'Newer only'], olderCheckNames: [] }))
-    assert.deepEqual(got.notRequired, [])
-  })
-
-  test('test files with no current checks need CI first', () => {
-    const got = planChanges(FIXTURES['needs CI first'])
-    assert.equal(got.needsCi, true)
-    assert.deepEqual(got.changes, [])
-    assert.deepEqual(got.layers, ['base'])
-  })
-
-  test('protection not available is blocked, even with other gaps, and leaves protection items out', () => {
+  test('unavailable protection is blocked and yields no changes', () => {
     const got = planChanges(FIXTURES.blocked)
     assert.match(got.blocked, /not available on the current plan/)
-    assert.deepEqual(got.changes, ['auto merge on'])
-  })
-
-  test('the verdicts layer follows the pipeline labels', () => {
-    const off = planChanges(baseFacts({ pipelineLabels: false }))
-    assert.equal(off.layers.includes('verdicts'), false)
-    const on = planChanges(FIXTURES['verdicts on, not required'])
-    assert.deepEqual(on.layers, ['base', 'ci', 'verdicts'])
-    assert.deepEqual(on.requiredChecks, ['Unit tests', 'orchestrai/review'])
-    assert.deepEqual(on.changes, ['required check: orchestrai/review'])
-  })
-
-  test('a repo that still requires orchestrai/test plans to stop requiring it', () => {
-    const got = planChanges(
-      baseFacts({
-        ciChecks: ['tests'],
-        pipelineLabels: true,
-        protection: { ...PROTECTED, requiredChecks: ['tests', 'orchestrai/review', 'orchestrai/test'] },
-      })
-    )
-    assert.deepEqual(got.requiredChecks, ['orchestrai/review', 'tests'])
-    assert.deepEqual(got.changes, ['stop requiring: orchestrai/test'])
-  })
-
-  test('no tests and no checks sets the verdicts-only flag and the base layer', () => {
-    const got = planChanges(baseFacts({ ...NO_CI, testFileCount: 0 }))
-    assert.deepEqual(got.flags, ['agent verdicts only, short track off'])
-    assert.deepEqual(got.layers, ['base'])
     assert.deepEqual(got.changes, [])
-  })
-
-  test('no PRs at all asks for no checks and does not need CI when there are no tests', () => {
-    const got = planChanges(baseFacts({ ...NO_CI, testFileCount: 0, prCount: 0 }))
-    assert.equal(got.needsCi, false)
-    assert.deepEqual(got.requiredChecks, [])
   })
 
   test('copied fields set cause no change', () => {
@@ -817,9 +707,7 @@ describe('evaluate', () => {
     const got = evaluate(baseFacts())
     assert.equal(got.state, 'set up')
     assert.deepEqual(got.missing, [])
-    assert.deepEqual(got.flags, [])
     assert.deepEqual(got.layers, ['base', 'ci'])
-    assert.deepEqual(got.notRequired, [])
   })
 
   test('no protection: not set up, with the base items missing', () => {
@@ -828,80 +716,26 @@ describe('evaluate', () => {
     assert.deepEqual(got.missing.slice(0, 3), ['branch protection', 'PR required', 'force pushes off'])
   })
 
-  test('the missing list is the change list, plus needs CI first when it applies', () => {
+  test('the missing list is the change list', () => {
     for (const [name, facts] of Object.entries(FIXTURES)) {
-      const plan = planChanges(facts)
-      const expected = plan.needsCi ? [...plan.changes, 'needs CI first'] : plan.changes
-      assert.deepEqual(evaluate(facts).missing, expected, name)
+      assert.deepEqual(evaluate(facts).missing, planChanges(facts).changes, name)
     }
   })
 
-  test('the new items show as missing', () => {
+  test('protection gaps show as missing', () => {
     assert.deepEqual(evaluate(FIXTURES['not applied to admins']).missing, ['applies to admins'])
     assert.deepEqual(evaluate(FIXTURES['strict on']).missing, ['up to date off'])
-    assert.deepEqual(evaluate(FIXTURES['squash off']).missing, ['squash merge allowed'])
     assert.deepEqual(evaluate(FIXTURES['deletion on']).missing, ['deletion off'])
     assert.deepEqual(evaluate(FIXTURES['approving count above 0']).missing, ['no approving review required'])
   })
 
-  test('test files but no PR checks: not set up, needs CI first', () => {
-    const got = evaluate(FIXTURES['needs CI first'])
-    assert.equal(got.state, 'not set up')
-    assert.deepEqual(got.missing, ['needs CI first'])
-    assert.deepEqual(got.layers, ['base'])
-  })
-
-  test('no tests and no PR checks prints the agent-verdicts flag', () => {
-    const got = evaluate(baseFacts({ ...NO_CI, testFileCount: 0 }))
-    assert.equal(got.state, 'set up')
-    assert.deepEqual(got.flags, ['agent verdicts only, short track off'])
-  })
-
-  test('no tests but PR checks present prints the second flag and keeps the CI layer', () => {
-    const got = evaluate(baseFacts({ testFileCount: 0 }))
-    assert.deepEqual(got.flags, ['no tests, short track off'])
-    assert.deepEqual(got.layers, ['base', 'ci'])
-    assert.equal(got.state, 'set up')
-  })
-
-  test('a truncated tree with zero matches so far prints no no-tests flag', () => {
-    const got = evaluate(baseFacts({ testFileCount: 0, testFilesTruncated: true }))
-    assert.deepEqual(got.flags, [])
-  })
-
-  test('protection not available on the plan is blocked, even when other things are missing', () => {
-    const got = evaluate(
-      baseFacts({
-        visibility: 'private',
-        protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' },
-        allowAutoMerge: false,
-        ciChecks: [],
-        prCheckNames: [],
-      })
-    )
+  test('protection not available on the plan is blocked', () => {
+    const got = evaluate(FIXTURES.blocked)
     assert.equal(got.state, 'blocked')
     assert.match(got.reason, /not available on the current plan/)
-    assert.deepEqual(got.missing, ['auto merge on', 'needs CI first'])
+    assert.deepEqual(got.missing, [])
   })
 
-  test('the verdicts layer applies only when the pipeline labels exist', () => {
-    const off = evaluate(baseFacts({ pipelineLabels: false }))
-    assert.equal(off.layers.includes('verdicts'), false)
-    assert.equal(off.state, 'set up')
-
-    const on = evaluate(FIXTURES['verdicts on, not required'])
-    assert.deepEqual(on.layers, ['base', 'ci', 'verdicts'])
-    assert.equal(on.state, 'not set up')
-    assert.deepEqual(on.missing, ['required check: orchestrai/review'])
-  })
-
-  test('verdicts layer is met when the review context is required', () => {
-    assert.equal(evaluate(FIXTURES['verdicts on, required']).state, 'set up')
-  })
-
-  test('carries notRequired through for the renderer', () => {
-    assert.deepEqual(evaluate(baseFacts({ olderCheckNames: ['Unit tests', 'Old'] })).notRequired, ['Old'])
-  })
 })
 
 // ---------------------------------------------------------------------------
@@ -1082,13 +916,12 @@ describe('collect', () => {
     )
   })
 
-  test('the newest PR decides the checks, and a name only on an older PR is named but not an error', () => {
+  test('reports checks from older PRs without changing existing protection', () => {
     const widget = collect(recordingRunner().run).entries.find((e) => e.repo === 'octo/widget-api')
     assert.deepEqual(widget.facts.ciChecks, ['Unit tests'])
     assert.deepEqual(widget.facts.prCheckNames, ['Unit tests', 'Version bump guard'])
-    assert.deepEqual(widget.result.notRequired, [])
+    assert.deepEqual(widget.result.missing, [])
     assert.equal(widget.result.state, 'not set up')
-    assert.equal(widget.facts.allowSquashMerge, true)
   })
 
   describe('local requirements stay independent of observed PR history', () => {
@@ -1103,12 +936,12 @@ describe('collect', () => {
       const widget = widgetWith([pr(13, [check('Unit tests'), running('lint')]), pr(12, [check('Unit tests')])])
       assert.deepEqual(widget.facts.ciChecks, ['Unit tests'])
       assert.deepEqual(widget.facts.prCheckNames, ['Unit tests', 'lint'])
-      assert.deepEqual(widget.result.notRequired, [])
+      assert.deepEqual(widget.result.missing, [])
     })
 
     test('a name only on a newer draft PR is not listed', () => {
       const widget = widgetWith([pr(13, [check('Unit tests'), check('lint')], true), pr(12, [check('Unit tests')])])
-      assert.deepEqual(widget.result.notRequired, [])
+      assert.deepEqual(widget.result.missing, [])
     })
 
     describe('the CI setup PR', () => {
@@ -1146,7 +979,7 @@ describe('collect', () => {
 
     test('a name only on an older PR adds no requirement', () => {
       const widget = widgetWith([pr(13, [check('Unit tests')]), pr(12, [check('Unit tests'), check('Old')])])
-      assert.deepEqual(widget.result.notRequired, [])
+      assert.deepEqual(widget.result.missing, [])
     })
 
     test('unsorted PRs do not change existing protection', () => {
@@ -1156,13 +989,13 @@ describe('collect', () => {
         pr(13, [check('Unit tests'), running('e2e')]),
         pr(11, [check('Old')]),
       ])
-      assert.deepEqual(widget.result.notRequired, [])
+      assert.deepEqual(widget.result.missing, [])
     })
 
     test('with no deciding PR nothing is listed', () => {
       const widget = widgetWith([pr(13, [running('lint')]), pr(12, [check('Old')], true)])
       assert.deepEqual(widget.facts.ciChecks, [])
-      assert.deepEqual(widget.result.notRequired, [])
+      assert.deepEqual(widget.result.missing, [])
     })
   })
 
@@ -1172,7 +1005,6 @@ describe('collect', () => {
     assert.deepEqual(notes.facts.prCheckNames, [])
     assert.equal(notes.facts.prCount, 1)
     assert.equal(notes.result.layers.includes('ci'), false)
-    assert.equal(notes.result.layers.includes('verdicts'), false)
   })
 
   test('an empty repo counts as zero test files and none for protection', () => {
@@ -1180,7 +1012,6 @@ describe('collect', () => {
     const blank = collect(run).entries.find((e) => e.repo === 'octo/blank-repo')
     assert.equal(blank.facts.testFileCount, 0)
     assert.deepEqual(blank.facts.protection, { kind: 'none' })
-    assert.deepEqual(blank.result.flags, [])
   })
 
   test('a truncated tree is reported as a lower bound', () => {
@@ -1215,8 +1046,6 @@ describe('render', () => {
     repo,
     facts: {
       visibility: 'public',
-      allowAutoMerge: true,
-      allowSquashMerge: true,
       protection: {
         kind: 'present',
         requiredChecks: ['Unit tests'],
@@ -1225,7 +1054,6 @@ describe('render', () => {
         enforceAdmins: true,
         strict: false,
       },
-      pipelineLabels: false,
       prCount: 3,
       prCheckNames: ['Unit tests'],
       testFileCount: 4,
@@ -1233,22 +1061,22 @@ describe('render', () => {
     },
     result,
   })
-  const setUp = { state: 'set up', missing: [], flags: [], layers: ['base', 'ci'] }
+  const setUp = { state: 'set up', missing: [], layers: ['base', 'ci'] }
 
   test('prints a summary of counts per state and one block per repo', () => {
     const text = render({
       login: 'octo',
       entries: [
-        entry('octo/a', { state: 'set up', missing: [], flags: [], layers: ['base', 'ci'] }),
-        entry('octo/b', { state: 'not set up', missing: ['auto merge on'], flags: [], layers: ['base'] }),
-        entry('octo/c', { state: 'blocked', reason: 'branch protection is not available on the current plan', missing: [], flags: [], layers: ['base'] }),
+        entry('octo/a', { state: 'set up', missing: [], layers: ['base', 'ci'] }),
+        entry('octo/b', { state: 'not set up', missing: ['applies to admins'], layers: ['base'] }),
+        entry('octo/c', { state: 'blocked', reason: 'branch protection is not available on the current plan', missing: [], layers: ['base'] }),
         { repo: 'octo/d', error: 'Server Error' },
       ],
     })
     assert.match(text, /4 repos/)
     assert.match(text, /1 set up, 1 not set up, 1 blocked, 1 could not read/)
     assert.match(text, /octo\/b: not set up/)
-    assert.match(text, /missing: auto merge on/)
+    assert.match(text, /missing: applies to admins/)
     assert.match(text, /octo\/c: blocked/)
     assert.match(text, /not available on the current plan/)
     assert.match(text, /octo\/d: could not read: Server Error/)
@@ -1257,32 +1085,31 @@ describe('render', () => {
   test('shows how many PRs were read next to the check names', () => {
     const text = render({
       login: 'octo',
-      entries: [entry('octo/a', { state: 'set up', missing: [], flags: [], layers: ['base', 'ci'] })],
+      entries: [entry('octo/a', { state: 'set up', missing: [], layers: ['base', 'ci'] })],
     })
     assert.match(text, /PR checks \(3 PRs read\): Unit tests/)
   })
 
   test('says none when PRs exist without checks, and shows the PR count for no PRs', () => {
-    const result = { state: 'set up', missing: [], flags: [], layers: ['base'] }
+    const result = { state: 'set up', missing: [], layers: ['base'] }
     const some = render({ login: 'o', entries: [entry('o/a', result, { prCheckNames: [], prCount: 2 })] })
     const zero = render({ login: 'o', entries: [entry('o/a', result, { prCheckNames: [], prCount: 0 })] })
     assert.match(some, /PR checks \(2 PRs read\): none/)
     assert.match(zero, /PR checks \(0 PRs read\): none/)
   })
 
-  test('prints "at least N" for a truncated tree and prints each flag', () => {
+  test('prints "at least N" for a truncated tree', () => {
     const text = render({
       login: 'o',
       entries: [
         entry(
           'o/a',
-          { state: 'set up', missing: [], flags: ['no tests, short track off'], layers: ['base'] },
+          { state: 'set up', missing: [], layers: ['base'] },
           { testFileCount: 7, testFilesTruncated: true }
         ),
       ],
     })
     assert.match(text, /test files: at least 7/)
-    assert.match(text, /flag: no tests, short track off/)
   })
 
   test('prints protection and required checks for a set-up repo', () => {
@@ -1308,10 +1135,8 @@ describe('render', () => {
     const text = render({
       login: 'o',
       entries: [
-        entry('o/a', { state: 'not set up', missing: ['branch protection'], flags: [], layers: ['base'] }, {
+        entry('o/a', { state: 'not set up', missing: ['branch protection'], layers: ['base'] }, {
           protection: { kind: 'none' },
-          allowAutoMerge: false,
-          pipelineLabels: true,
         }),
       ],
     })
@@ -1325,7 +1150,7 @@ describe('render', () => {
       entries: [
         entry(
           'o/a',
-          { state: 'blocked', reason: 'branch protection is not available on the current plan', missing: [], flags: [], layers: ['base'] },
+          { state: 'blocked', reason: 'branch protection is not available on the current plan', missing: [], layers: ['base'] },
           { protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' } }
         ),
       ],
@@ -1341,7 +1166,7 @@ describe('render', () => {
     assert.match(on, /^ {2}up to date required: yes$/m)
 
     const protection = { kind: 'present', requiredChecks: [], prRequired: true, forcePushesOff: true, enforceAdmins: false, strict: false }
-    const off = render({ login: 'o', entries: [entry('o/a', setUp, { protection, allowSquashMerge: false })] })
+    const off = render({ login: 'o', entries: [entry('o/a', setUp, { protection })] })
     assert.match(off, /^ {2}applies to admins: no$/m)
     assert.match(off, /^ {2}up to date required: no$/m)
 
@@ -1353,24 +1178,16 @@ describe('render', () => {
   test('leaves out the two protection lines when protection is not available', () => {
     const text = render({
       login: 'o',
-      entries: [entry('o/a', { state: 'blocked', reason: 'x', missing: [], flags: [], layers: ['base'] }, { protection: { kind: 'unavailable' } })],
+      entries: [entry('o/a', { state: 'blocked', reason: 'x', missing: [], layers: ['base'] }, { protection: { kind: 'unavailable' } })],
     })
     assert.doesNotMatch(text, /applies to admins/)
     assert.doesNotMatch(text, /up to date required/)
   })
 
-  test('prints the not-required line only when names exist', () => {
-    const some = render({ login: 'o', entries: [entry('o/a', { ...setUp, notRequired: ['A', 'B'] })] })
-    assert.match(some, /^ {2}not required: no longer runs: A, B$/m)
-    const none = render({ login: 'o', entries: [entry('o/a', { ...setUp, notRequired: [] })] })
-    assert.doesNotMatch(none, /not required:/)
-    assert.doesNotMatch(render({ login: 'o', entries: [entry('o/a', setUp)] }), /not required:/)
-  })
-
   test('uses no em dashes', () => {
     const text = render({
       login: 'o',
-      entries: [entry('o/a', { state: 'set up', missing: [], flags: [], layers: ['base'] })],
+      entries: [entry('o/a', { state: 'set up', missing: [], layers: ['base'] })],
     })
     assert.equal(text.includes('—'), false)
   })
@@ -1389,17 +1206,7 @@ const labelPatch = (l) => ({
   body: { color: l.color, description: l.description },
 })
 
-// The PUT body Apply sends for a repo with no protection and one current check.
-// A repo whose six labels are in place and whose protection already requires the review check, so
-// what is left to write is only what a test changes.
-const labeled = (over = {}) =>
-  baseFacts({
-    defaultBranch: 'main', labels: LABELS,
-    pipelineLabels: true,
-    protection: { ...PROTECTED, requiredChecks: ['Unit tests', 'orchestrai/review'] },
-    ...over,
-  })
-const noProtection = labeled({ protection: { kind: 'none' }, allowAutoMerge: false, allowSquashMerge: false })
+const noProtection = baseFacts({ protection: { kind: 'none' } })
 
 // ---------------------------------------------------------------------------
 // buildWrites
@@ -1426,14 +1233,13 @@ describe('buildWrites', () => {
   })
 
   test('protection only: one PUT to the branch protection path', () => {
-    const facts = { ...noProtection, allowAutoMerge: true, allowSquashMerge: true }
-    assert.deepEqual(buildWrites(TARGET, facts), [
+    assert.deepEqual(buildWrites(TARGET, noProtection), [
       { method: 'PUT', path: 'repos/octo/widget/branches/main/protection', body: putBody() },
     ])
   })
 
   test('copied values pass through into the PUT', () => {
-    const facts = labeled({
+    const facts = baseFacts({
       protection: {
         ...PROTECTED,
         prRequired: false,
@@ -1619,7 +1425,7 @@ describe('isAllowedWrite', () => {
 
   test('the writer rejects every retired mutation including its former valid body', () => {
     const patch = { method: 'PATCH', path: 'repos/octo/widget', body: { allow_auto_merge: true } }
-    const retired = [patch, labelPost(LABELS[0]), labelPatch(LABELS[0])].map(op => ({args: writeArgs(op), body: op.body}))
+    const retired = [patch, labelPost(OLD_LABEL), labelPatch(OLD_LABEL)].map(op => ({args: writeArgs(op), body: op.body}))
     const calls = []
     const write = writeGuarded((...args) => calls.push(args), TARGET, CI_WITH_PR)
     for (const {args, body} of [...retired, ...Object.values(CI_WRITES)]) {
@@ -2816,6 +2622,21 @@ describe('config dirs', () => {
   })
 })
 
+test('local planning keeps the required gate without observed jobs or merge options', () => {
+  const compliant = baseFacts({
+    defaultBranch: 'main', pipelineLabels: true,
+    allowAutoMerge: false, allowSquashMerge: false, ciChecks: [], prCheckNames: [],
+    protection: { ...PROTECTED, requiredChecks: ['gate'] },
+  })
+  assert.deepEqual(planChanges(compliant).requiredChecks, ['gate'])
+  assert.deepEqual(planChanges(compliant).changes, [])
+  assert.equal(evaluate(compliant).state, 'set up')
+  const obsolete = { ...compliant, protection: { ...PROTECTED, requiredChecks: ['gate', 'orchestrai/review'] } }
+  assert.deepEqual(planChanges(obsolete).requiredChecks, ['gate'])
+  assert.deepEqual(planChanges(obsolete).changes, ['stop requiring: orchestrai/review'])
+  assert.equal(evaluate(obsolete).state, 'not set up')
+})
+
 test('local protection preserves CI, removes the verdict and skips repo setup', () => {
   const target = { repo: 'me/demo', branch: 'main' }
   const facts = baseFacts({
@@ -2827,15 +2648,15 @@ test('local protection preserves CI, removes the verdict and skips repo setup', 
   const writes = buildWrites(target, facts)
   assert.deepEqual(writes.map(op => op.method), ['PUT'])
   assert.deepEqual(writes[0].body.required_status_checks.contexts, ['lint'])
-  assert.deepEqual(planChanges({ ...facts, profile: 'local' }).changes, ['stop requiring: orchestrai/review'])
-  const migrated = { ...facts, profile: 'local', protection: { ...PROTECTED, requiredChecks: ['lint'] } }
+  assert.deepEqual(planChanges(facts).changes, ['stop requiring: orchestrai/review'])
+  const migrated = { ...facts, protection: { ...PROTECTED, requiredChecks: ['lint'] } }
   assert.deepEqual(buildWrites(target, migrated), [])
   assert.equal(evaluate(migrated).state, 'set up')
   const verdictOnly = { ...facts, protection: { ...PROTECTED, requiredChecks: ['orchestrai/review'] } }
   assert.deepEqual(buildWrites(target, verdictOnly)[0].body.required_status_checks.contexts, [])
   const fresh = { ...facts, protection: { kind: 'none' } }
   assert.deepEqual(buildWrites(target, fresh)[0].body.required_status_checks.contexts, ['tests'])
-  const ready = { ...facts, profile: 'local', ...NO_CI }
+  const ready = { ...facts, ...NO_CI }
   assert.deepEqual(buildWrites(target, ready), [])
   assert.equal(evaluate(ready).state, 'set up')
   for (const change of [{ protection: { kind: 'none' } }, { protection: { kind: 'unavailable' } },
@@ -2847,7 +2668,7 @@ test('local protection preserves CI, removes the verdict and skips repo setup', 
 test('unknown local protection never counts as verified', () => {
   for (const protection of [{ kind: 'unknown' }, { ...PROTECTED, requiredChecks: undefined },
     { ...PROTECTED, strict: undefined }]) {
-    const facts = baseFacts({ ...NO_CI, profile: 'local', defaultBranch: 'main', protection })
+    const facts = baseFacts({ ...NO_CI, protection })
     assert.equal(evaluate(facts).state, 'blocked')
   }
 })
