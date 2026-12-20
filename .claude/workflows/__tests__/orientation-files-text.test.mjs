@@ -173,7 +173,7 @@ test('README and setup give only local workflow guidance', () => {
 })
 
 test('setup preserves the single integration head', () => {
-  assert.match(agents, /^- Flow: local\n- Integration branch: next$/m)
+  assert.match(agents, /^- Flow: local\n- Integration branch: dev$/m)
   assert.match(setup, /never create both heads/i)
   assert.match(setup, /clean main/i)
 })
