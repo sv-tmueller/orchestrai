@@ -25,10 +25,17 @@ The plugin provides five skills.
 
 Use repository notes and Git history to find the next decision. Agree
 on the outcome, then get approval first for the design and separately
-for the plan. Work on a plan branch from next. After review, Thomas tries
+for the plan. Work on a plan branch from the integration branch. After review, Thomas tries
 the build and decides whether to keep it. Thomas integrates kept plans
-into next and authorizes one checked milestone PR from next to main.
+into the integration branch and authorizes one checked milestone PR from
+that branch to main.
 Merge that PR with a merge commit.
+
+Each repo declares one remote integration branch. New setups use `dev`
+and existing repositories can continue to use `next`. Clean main is an
+entry point where the current instructions permit it. The owner runs
+[cutover and released plan cleanup](../operations/integration-branch-rollout.md)
+as separate decisions after release.
 
 [Repository rules](../../AGENTS.md) define this repository’s execution and
 review steps. [Installation and use](../../README.md) covers both hosts.

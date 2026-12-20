@@ -27,29 +27,35 @@ to select local flow and preview guard changes.
 ## Start or resume work
 
 In Claude Code invoke `/orchestrai:tm-advisor`. In Codex select
-`orchestrai:tm-advisor` from the `$` picker. Start with a blank request
+`orchestrai:tm-advisor` from the `$` picker. Start from clean `main` when project rules allow it.
+Use a blank request
 or an idea, or ask to resume an existing plan. The advisor reads the
 repository rules, milestone and Git state, then gives the branch, goal,
 last verified step and next decision. If the project prohibits the
 advisor, follow AGENTS.md manually.
 
-1. Agree on the change and branch from `next` before committing a design.
+1. Agree on the change and branch from the integration branch before committing a design.
    The owner approves the design, then approves the plan separately.
 2. Execute the plan, run the checks and review the result. Record the outcome
    on the plan branch.
 3. The owner tries the reviewed build, decides whether to keep it and
-   integrates kept plans into `next`. After the owner authorizes release,
-   open one milestone PR from `next` to `main`, wait for the full suite and
+   integrates kept plans into the integration branch. After the owner authorizes release,
+   open one milestone PR from the integration branch to `main`, wait for the full suite and
    required checks to pass, and merge with a merge commit.
 
 For an obvious low-risk edit, show the exact change for approval before
 making it on its own branch. Verify, push the branch and report.
 
+Existing repositories can keep `next`. New setups use `dev`. Each
+repository has exactly one integration branch. The owner approves any
+cutover and released plan branch cleanup separately. See the
+[integration branch rollout](docs/operations/integration-branch-rollout.md).
+
 ## Skills
 
 - `tm-advisor` starts or resumes local work.
 - `tm-inbox` triages issues on request and asks separately before closing
-  issues that are accounted for on remote `next`.
+  issues that are accounted for on the verified remote integration branch.
 - `tm-repo-guard` checks protection and previews local setup. The owner
   confirms changes. Guard decisions are advisory.
 - `tm-grill-me` clarifies a proposal through questions.

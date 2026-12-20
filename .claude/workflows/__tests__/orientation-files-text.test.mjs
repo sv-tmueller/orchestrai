@@ -56,15 +56,17 @@ test('local advisor owns entry and inbox stays explicit', () => {
   assert.match(agents, /confirm before closing/i)
 })
 
-test('retirement milestone names the ordered stages', () => {
+test('integration migration milestone names the ordered stages', () => {
   const milestone = readFileSync(join(root, 'docs', 'milestone.md'), 'utf8')
-  assert.match(milestone.split('## Done means')[0], /Try[^.]*Claude Code and Codex/i)
+  assert.match(milestone.split('## Done means')[0], /clean main[^.]*Claude Code and Codex/i)
   assert.match(milestone, /^## Done means$/m)
   const plans = milestone.split('## Plans')[1]
   assert.ok(plans)
-  assert.deepEqual([...plans.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
-    'Advisor (kept)', 'Guard (kept)', 'Guard readers (kept)',
-    'Dispatch removal (kept)', 'Docs and release checks (running)',
+  assert.match(plans, /\[Integration branch and advisor \(kept\)\]\(superpowers\/plans\/2026-12-19-integration-branch\.md\)/)
+  assert.match(plans, /\[Inbox and rollout guidance \(running\)\]\(superpowers\/plans\/2026-12-19-inbox-rollout\.md\)/)
+  const stages = plans.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+  assert.deepEqual([...stages.matchAll(/^\d+\. (.+? \((?:kept|running|planned)\))/gm)].map(m => m[1]), [
+    'Integration branch and advisor (kept)', 'Inbox and rollout guidance (running)',
   ])
 })
 
@@ -156,16 +158,32 @@ test('README advertises both advisor entry points and five local skills', () => 
 test('setup covers the manual route, inbox and local guard limits', () => {
   for (const pattern of [
     /prohibit[^.]*advisor[^.]*AGENTS\.md/i,
-    /@AGENTS\.md/, /integration branch `next`/i, /docs\/milestone\.md/,
-    /verify[^.]*remote next/i, /separate[^.]*exact list/i,
+    /@AGENTS\.md/, /^   - Flow: local\n   - Integration branch: dev$/m, /docs\/milestone\.md/,
+    /verify[^.]*configured integration branch/i, /separate[^.]*exact list/i,
     /check <owner>\/<repo>|check protection/i,
     /apply <owner>\/<repo>`/, /owner[^.]*confirm/i,
     /trusted[^.]*`full`/i, /private repo[^.]*protection/i,
-  ]) assert.match(setup.replace(/\s+/g, ' '), pattern)
+  ]) assert.match(setup, pattern)
 })
 
 test('README and setup give only local workflow guidance', () => {
   for (const doc of [readme, setup]) {
     assert.doesNotMatch(doc, /legacy issue workflow|tm-kickoff|hermes|\/tm-advisor file|gh issue create|\bcreate[s]? (?:the )?six labels\b/i)
+  }
+})
+
+test('setup preserves the single integration head', () => {
+  assert.match(agents, /^- Flow: local\n- Integration branch: next$/m)
+  assert.match(setup, /never create both heads/i)
+  assert.match(setup, /clean main/i)
+})
+
+test('rollout requires separate owner decisions and verified backups', () => {
+  const path = 'docs/operations/integration-branch-rollout.md'
+  assert.ok(readme.includes(path))
+  const guide = readFileSync(join(root, path), 'utf8').replace(/\s+/g, ' ')
+  for (const rule of [/owner[^.]*approve[^.]*cutover/i, /exact[^.]*list[^.]*approval/i,
+    /bundle[^.]*empty repository/i, /dev[^.]*already exists/i, /automatic deletion off/i]) {
+    assert.match(guide, rule)
   }
 })

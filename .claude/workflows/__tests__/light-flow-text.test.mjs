@@ -20,34 +20,45 @@ describe('local advisor', () => {
     assert.match(advisor, /branch, goal, last verified step and next decision/)
   })
 
-  test('Clean checkout', () => {
+  test('Discovery fetches only remote-tracking heads and uses the installed resolver', () => {
+    assert.match(advisor, /git fetch --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin '\+refs\/heads\/\*:refs\/remotes\/origin\/\*'/)
+    assert.match(advisor, /from the repository root[^.]*node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/tools\/integration-branch\.mjs"/i)
+    assert.match(advisor, /trusted installed plugin's absolute equivalent/)
+    assert.match(advisor, /stop if the fetch or resolver fails/i)
+    assert.match(advisor, /Use only the verified `next` or `dev`/)
+  })
+
+  test('Entry preserves main and an active plan checkout', () => {
     assert.match(advisor, /git status --short --untracked-files=all/)
     assert.match(advisor, /git worktree list/)
-    assert.match(advisor, /refresh both origin\/next and origin\/main/)
-    assert.match(advisor, /Before switching[^.]*AGENTS\.md/)
-    assert.match(advisor, /absent[^.]*tracking next/)
-    assert.match(advisor, /strictly behind[^.]*fast-forward only/)
-    assert.match(advisor, /another worktree[^.]*point Thomas there/)
+    assert.match(advisor, /Never change main/)
     assert.match(advisor, /plan branch[^.]*stay there/)
-    assert.match(advisor, /After switching, re-read/)
+    assert.match(advisor, /strictly behind[^.]*fast-forward only/)
+    assert.match(advisor, /equal tip needs no update/i)
+    assert.match(advisor, /Recheck[^.]*before each move/)
   })
 
   test('Checkout and fast-forward protect ignored local files', () => {
-    assert.match(advisor, /git switch --no-overwrite-ignore[^.]*tracking/)
-    assert.match(advisor, /git merge --ff-only --no-overwrite-ignore origin\/next/)
+    assert.match(advisor, /git switch --no-overwrite-ignore <branch>/)
+    assert.match(advisor, /git switch --no-overwrite-ignore --track -c <branch> refs\/remotes\/origin\/<branch>/)
+    assert.match(advisor, /git merge --ff-only --no-overwrite-ignore <sha>/)
   })
 
-  test('Current next also checks target instructions before updating', () => {
+  test('Switching and updating honor both local and pinned target instructions', () => {
     assert.match(advisor, /Before switching or fast-forwarding, read AGENTS\.md/)
-    assert.match(advisor, /instructions permit[^.]*fast-forward/)
+    assert.match(advisor, /pinned target SHA and any local integration tip/)
+    assert.match(advisor, /After switching or updating, re-read/)
   })
 
   test('Unsafe checkout', () => {
-    assert.match(advisor, /dirty[^.]*detached[^.]*unrelated[^.]*stop/i)
-    assert.match(advisor, /fetch fails[^.]*origin\/next is missing[^.]*stop/i)
+    assert.match(advisor, /dirty[^.]*detached[^.]*stop/i)
+    assert.match(advisor, /unrelated branch[^.]*stop/i)
     assert.match(advisor, /ahead, diverged or uncertain[^.]*stop/)
     assert.match(advisor, /conflict[^.]*fresh session/)
     assert.match(advisor, /unconfigured[^.]*setup guidance only/i)
+    assert.match(advisor, /Before a switch or fast-forward, if it occupies another worktree, point Thomas there and stop/)
+    assert.match(advisor, /stale local next[^.]*manual guidance/)
+    assert.match(advisor, /on stale next[^.]*stop/i)
   })
 
   test('Blank or idea', () => {
@@ -65,7 +76,7 @@ describe('local advisor', () => {
 
   test('Approvals', () => {
     assert.match(advisor, /exact milestone or backlog edit and wait/)
-    assert.match(advisor, /new milestone[^.]*first plan branch from next/)
+    assert.match(advisor, /new milestone[^.]*first plan branch from the verified integration branch/)
     assert.match(advisor, /design approval before writing-plans/)
     assert.match(advisor, /separate plan confirmation before execution/)
     assert.match(advisor, /Never infer approval from/)
@@ -74,11 +85,16 @@ describe('local advisor', () => {
 
   test('Trial and release', () => {
     assert.match(advisor, /Outcome[^.]*trial[^.]*keep/)
-    assert.match(advisor, /kept plan tip[^.]*origin\/next/)
-    assert.match(advisor, /milestone tip[^.]*origin\/main/)
+    assert.match(advisor, /kept plan tip[^.]*ancestor of the verified integration tip/)
+    assert.match(advisor, /unique two-parent merge[^.]*first-parent history of verified origin\/main/)
+    assert.match(advisor, /second parent[^.]*released integration tip/)
+    assert.match(advisor, /match[^.]*milestone file/i)
+    assert.match(advisor, /final named plan[^.]*Outcome commit[^.]*absent from the first parent's history[^.]*present in the second parent's history/)
+    assert.match(advisor, /second parent[^.]*ancestor of the verified integration tip/)
+    assert.match(advisor, /missing, shallow or ambiguous[^.]*ask Thomas/)
     assert.match(advisor, /later backlog commits alone do not reopen/i)
-    assert.match(advisor, /tip is unclear[^.]*ask Thomas/)
-    assert.match(advisor, /pending checks and the milestone PR step/)
+    assert.match(advisor, /without remote plan refs/i)
+    assert.match(advisor, /pending checks and the milestone PR step from the verified branch to main/)
   })
 
   test('No side effects', () => {
