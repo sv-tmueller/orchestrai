@@ -30,17 +30,17 @@ unknown.
    `git status --short --untracked-files=all` and `git worktree list`.
    Show changed paths. For a dirty checkout or detached HEAD, stop. Never change main.
 2. Run `git fetch --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin '+refs/heads/*:refs/remotes/origin/*'`.
-   Stop if the fetch fails. Resolve `$plugin` to the trusted installed
-   OrchestrAI directory containing `skills` and `tools`. In Claude Code
-   it is `${CLAUDE_SKILL_DIR}/../..`. In Codex use the absolute installed
-   path two directories above this skill.
-   From the repository root run `node "$plugin/tools/workflow-setup.mjs" inspect`.
-   For a fresh result, follow [setup.md](setup.md). For an unconfigured
-   or ambiguous target, stop and see [setup.md](setup.md).
-   For a configured target, from the repository root run `node "$plugin/tools/workflow-mode.mjs"`
-   or the trusted installed plugin's absolute equivalent. Stop if the fetch or
-   resolver fails. Use only the verified `next` or `dev` as `<branch>` and the
-   returned integration commit as `<sha>`.
+   Stop if the fetch fails. Resolve `$plugin` to the trusted installed OrchestrAI directory containing
+   `skills` and `tools`. In Claude Code it is `${CLAUDE_SKILL_DIR}/../..`. In Codex use the absolute
+   installed path two directories above this skill. Before any `node` call, trust a real `$plugin` path
+   inside `git rev-parse --show-toplevel` only if `git rev-parse HEAD` is a head printed by
+   `git ls-remote --heads origin main dev next`. Else, or if the lookup fails, hold: run no `node` tool;
+   report the path, HEAD and to use the installed `orchestrai:tm-advisor`. From the repository root run
+   `node "$plugin/tools/workflow-setup.mjs" inspect`. For a fresh result, follow [setup.md](setup.md).
+   For an unconfigured or ambiguous target, stop and see [setup.md](setup.md). For a configured target,
+   from the repository root run `node "$plugin/tools/workflow-mode.mjs"`. Stop if the resolver fails.
+   Use only the verified `next` or `dev` as `<branch>` and the returned integration commit as `<sha>`.
+   With a checkout `$plugin`, if HEAD is not the returned main or integration commit, hold; run no further tool.
 3. Before switching or fast-forwarding, read AGENTS.md and applicable host
    instructions at the pinned target SHA and any local integration tip.
    Respect current rules too. If rules conflict, report the verified branch

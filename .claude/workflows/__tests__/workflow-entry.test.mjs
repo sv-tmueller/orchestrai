@@ -23,6 +23,30 @@ test('advisor branches to the installed workflow before legacy decisions', () =>
   assert.match(guide(source, 'completion'), /Release these changes to main\?/)
 })
 
+test('advisor checks plugin trust with Git before any tool runs', () => {
+  const advisor = guide(source, 'SKILL')
+  const at = text => { const i = advisor.indexOf(text); assert.notEqual(i, -1, text); return i }
+  const fetchStop = at('Stop if the fetch fails')
+  const live = at('git ls-remote --heads origin main dev next')
+  const firstTool = at('node "$plugin')
+  assert.ok(fetchStop < live && live < firstTool)
+  assert.match(advisor, /git rev-parse --show-toplevel/)
+  assert.match(advisor, /hold[\s\S]*orchestrai:tm-advisor/)
+  assert.match(advisor, /workflow-mode\.mjs[\s\S]*HEAD[\s\S]*no further tool/)
+  assert.doesNotMatch(advisor, /absolute equivalent|fetch or resolver/)
+  assert.ok(advisor.split('\n').length <= 125)
+})
+
+test('a blank start runs the preflight and names the three legacy groups', () => {
+  const adopted = guide(source, 'autonomous')
+  assert.match(adopted, /node "\$plugin\/tools\/advisor-preflight\.mjs" <sha>/)
+  assert.match(adopted, /zero sessions/)
+  assert.match(adopted, /reviewed, unmerged: confirm disposition/)
+  assert.match(adopted, /[Ss]tale records?[\s\S]*note edits/)
+  assert.match(adopted, /says nothing about activity/)
+  assert.match(adopted, /never blocks/)
+})
+
 test('installed layout can resume a plan, integrate it, report, and reject a stale release', t => {
   const { root, cwd } = makeRepo(t)
   const plugin = join(root, 'installed plugin')
