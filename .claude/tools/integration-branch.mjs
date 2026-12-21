@@ -6,6 +6,7 @@ const headRef = branch => 'refs/heads/' + branch
 const isSha = value => typeof value === 'string' &&
   /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value) && /[^0]/.test(value)
 const regularModes = new Set(['100644', '100755'])
+const workflowPrefix = '- OrchestrAI workflow:'
 
 function declarations(text) {
   let sections = 0
@@ -13,6 +14,7 @@ function declarations(text) {
   let fence
   const flow = []
   const integration = []
+  const workflow = []
 
   for (const line of text.split(/\r?\n/)) {
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
@@ -32,11 +34,12 @@ function declarations(text) {
     if (!inSection) continue
     if (line.startsWith('- Flow:')) flow.push(line)
     if (line.startsWith('- Integration branch:')) integration.push(line)
+    if (line.startsWith(workflowPrefix)) workflow.push(line)
   }
-  return { sections, flow, integration }
+  return { sections, flow, integration, workflow }
 }
 
-export function resolveIntegration(heads, readAgents) {
+function resolveDeclarations(heads, readAgents) {
   if (!Array.isArray(heads) || heads.length !== 1) {
     throw new Error('expected exactly one remote integration head (next or dev)')
   }
@@ -54,12 +57,28 @@ export function resolveIntegration(heads, readAgents) {
   } catch {
     throw new Error('integration AGENTS.md is not valid UTF-8')
   }
-  const { sections, flow, integration } = declarations(text)
+  const settings = declarations(text)
+  const { sections, flow, integration } = settings
   if (sections !== 1 || flow.length !== 1 || flow[0] !== '- Flow: local' ||
       integration.length !== 1 || integration[0] !== '- Integration branch: ' + branch) {
     throw new Error('integration AGENTS.md must declare local flow and ' + branch + ' once in Local flow')
   }
+  return { branch, sha, settings }
+}
+
+export function resolveIntegration(heads, readAgents) {
+  const { branch, sha } = resolveDeclarations(heads, readAgents)
   return { branch, sha }
+}
+
+export function resolveWorkflow(heads, readAgents) {
+  const { branch, sha, settings } = resolveDeclarations(heads, readAgents)
+  const { workflow } = settings
+  if (workflow.length === 0) return { branch, sha, workflow: 'legacy' }
+  if (workflow.length !== 1 || workflow[0] !== workflowPrefix + ' autonomous-v1') {
+    throw new Error('integration AGENTS.md must declare OrchestrAI workflow as autonomous-v1 once in Local flow')
+  }
+  return { branch, sha, workflow: 'autonomous-v1' }
 }
 
 export function resolveGit(cwd) {

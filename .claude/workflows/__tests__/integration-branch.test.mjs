@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { resolveIntegration } from '../../tools/integration-branch.mjs'
+import { resolveIntegration, resolveWorkflow } from '../../tools/integration-branch.mjs'
 import { agents, declaration, head, rejectedEvidence, sha } from './fixtures/integration-branch/evidence.mjs'
 
 const cli = fileURLToPath(new URL('../../tools/integration-branch.mjs', import.meta.url))
@@ -27,9 +27,53 @@ for (const branch of ['next', 'dev']) {
   }
 }
 
+const workflowSetting = '- OrchestrAI workflow: autonomous-v1\n'
+
+for (const branch of ['next', 'dev']) {
+  test(`workflow defaults to legacy for ${branch}`, () => {
+    assert.deepEqual(resolveWorkflow([head(branch)], () => agents(declaration(branch))),
+      { branch, sha, workflow: 'legacy' })
+  })
+
+  test(`workflow selects autonomous-v1 for ${branch} from one pinned read`, () => {
+    const reads = []
+    const read = id => {
+      reads.push(id)
+      return agents(declaration(branch) + workflowSetting)
+    }
+    assert.deepEqual(resolveWorkflow([head(branch)], read), { branch, sha, workflow: 'autonomous-v1' })
+    assert.deepEqual(reads, [sha])
+    assert.deepEqual(resolveIntegration([head(branch)], read), { branch, sha })
+  })
+}
+
+test('workflow recognizes the declaration with CRLF line endings', () => {
+  const read = () => agents((declaration('dev') + workflowSetting).replaceAll('\n', '\r\n'))
+  assert.deepEqual(resolveWorkflow([head('dev')], read), { branch: 'dev', sha, workflow: 'autonomous-v1' })
+})
+
+test('workflow ignores fenced examples and unrelated sections', () => {
+  const examples = '~~~~md\n~~~\n' + workflowSetting + '~~~~\n## Examples\n' + workflowSetting
+  const read = () => agents(declaration('dev') + examples)
+  assert.deepEqual(resolveWorkflow([head('dev')], read), { branch: 'dev', sha, workflow: 'legacy' })
+})
+
+for (const [label, value] of [
+  ['duplicate', workflowSetting + workflowSetting],
+  ['empty', '- OrchestrAI workflow:\n'],
+  ['unsupported', '- OrchestrAI workflow: autonomous-v2\n']
+]) {
+  test(`workflow rejects a ${label} setting while integration discovery still resolves`, () => {
+    const read = () => agents(declaration('dev') + value)
+    assert.throws(() => resolveWorkflow([head('dev')], read), /OrchestrAI workflow/)
+    assert.deepEqual(resolveIntegration([head('dev')], read), { branch: 'dev', sha })
+  })
+}
+
 for (const [label, heads, entry] of rejectedEvidence) {
   test(`rejects ${label}`, () => {
     assert.throws(() => resolveIntegration(heads, () => entry))
+    assert.throws(() => resolveWorkflow(heads, () => entry))
   })
 }
 
