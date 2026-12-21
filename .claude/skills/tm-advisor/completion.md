@@ -54,3 +54,56 @@ The totals cover priced events only. An optional `rates.claude` or
 including `source` and `retrieved`. An optional `fx` uses `date`,
 `source` and `usdPerEur`. Set `fx` to null if no dated conversion
 is available.
+
+## Preview and release
+
+From the repository, fetch and verify the release candidate with:
+
+```bash
+node "$plugin/tools/release-preview.mjs" preview
+```
+
+Show the repository and the full `main..integration` range pinned to the
+returned `base` and `head`. Show the milestone files and their included
+commits, all other commits, and local milestones still excluded. If there
+are no pending commits, report that and stop. Otherwise ask Thomas,
+"Release these changes to main?"
+
+A decline leaves integration intact. Stop without opening or merging a PR.
+If Thomas approves, record his decision with the exact `repository`, `base`
+and `head` from the shown preview in a local JSON file. Use the same approval
+for handoff and post-merge verification. A branch name or prior approval
+cannot authorize a changed tip.
+
+```json
+{
+  "decision": "approve",
+  "repository": "<repository from preview>",
+  "base": "<main SHA from preview>",
+  "head": "<integration SHA from preview>"
+}
+```
+
+```bash
+node "$plugin/tools/release-preview.mjs" handoff /absolute/path/to/decision.json
+```
+
+Pass the approved result to the host's checked milestone PR process. Open
+or reuse the PR from the approved integration branch to `main` in the
+approved repo. Wait for required checks, reviews and branch protections.
+Rerun the handoff immediately before merging. Check the PR targets the
+approved repository and base and that its head is the approved SHA. If
+either tip changed, show a fresh preview and ask again. Merge using a
+merge commit with the approved head pinned. Do not enable a deferred
+merge, bypass checks or push to main.
+
+After the merge, fetch and verify the approved main SHA is the first
+parent and the approved integration SHA the second parent of a
+two-parent merge on main's first-parent history.
+
+```bash
+node "$plugin/tools/release-preview.mjs" verify /absolute/path/to/decision.json
+```
+
+Report the verified merge SHA. If verification fails, report the discrepancy
+and hold any action that relies on a verified release.
