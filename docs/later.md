@@ -1,3 +1,8 @@
 - Guard local profile: an interrupted writer can leave local-repos.json.lock behind and prevent new marks.
 - Decide how advisor should handle clones restricted to fetching main when Git refuses to create a tracking integration branch.
 - Next milestone: [Autonomous workflow and parallel milestones](superpowers/specs/2026-12-21-autonomous-workflow-design.md). Approve each design once, automate through verified integration, report time and API costs, then ask before release.
+- Advisor preflight: `planFiles` lists the plans directory without `--full-tree`, so a run from a subdirectory puts reviewed branches under unmerged branches without an error.
+- Advisor trust check: `git ls-remote --heads origin main dev next` also prints heads that end in `/main`, `/dev` or `/next`. Full ref names would close that.
+- Advisor preflight: a plan file matches only as `<date>-<slug>.md`. The design says "ending in `-<slug>.md`". Align one with the other.
+- Advisor step 2: say outright that a `$plugin` outside the checkout is trusted, and that the hold after the resolver reports the path and HEAD too.
+- Advisor preflight: session plan branches are left out by session directory name (`plan/<id>/...`), not by the branches recorded in session state.
