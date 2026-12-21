@@ -13,7 +13,7 @@ function gitBytes(cwd, ...args) {
       stdio: ['ignore', 'pipe', 'pipe']
     })
   } catch (error) {
-    throw new Error('git ' + args[0] + ' failed: ' + (error.stderr?.toString().trim() || error.message))
+    throw new Error('git ' + args[0] + ' failed: ' + (error.stderr?.toString().trim() || error.stdout?.toString().trim() || error.message))
   }
 }
 
@@ -28,8 +28,8 @@ function slug(value) {
   return value
 }
 
-const topLevel = cwd => realpathSync(git(cwd, 'rev-parse', '--show-toplevel'))
-const commonDir = cwd => realpathSync(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+export const topLevel = cwd => realpathSync(git(cwd, 'rev-parse', '--show-toplevel'))
+export const commonDir = cwd => realpathSync(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
 const currentBranch = cwd => git(cwd, 'symbolic-ref', '--short', 'HEAD')
 const tip = cwd => git(cwd, 'rev-parse', '--verify', 'HEAD')
 
@@ -80,9 +80,12 @@ function validate(cwd, id, dir, state) {
   if (target.origin !== state.origin) throw new Error('origin changed since approval')
   if (target.branch !== state.integrationBranch) throw new Error('integration branch changed since approval')
   if (state.id !== id || state.branch !== 'milestone/' + id ||
-      state.worktree !== join(dir, 'worktree') || topLevel(state.worktree) !== state.worktree ||
-      commonDir(state.worktree) !== commonDir(cwd) || currentBranch(state.worktree) !== state.branch ||
-      !validMilestoneTip(state)) {
+      state.worktree !== join(dir, 'worktree')) {
+    throw new Error('recorded milestone worktree or branch changed')
+  }
+  if (!state.integrationResult &&
+      (topLevel(state.worktree) !== state.worktree || commonDir(state.worktree) !== commonDir(cwd) ||
+      currentBranch(state.worktree) !== state.branch || !validMilestoneTip(state))) {
     throw new Error('recorded milestone worktree, branch or tip changed')
   }
   if (topLevel(state.source) !== state.source || commonDir(state.source) !== commonDir(cwd)) {
@@ -104,12 +107,12 @@ function validMilestoneTip(state) {
     git(state.worktree, 'rev-parse', head + '^{tree}') === pending.tree
 }
 
-function lock(dir, action) {
-  const path = join(dir, 'operation.lock')
+export function lock(dir, action, name = 'operation.lock') {
+  const path = join(dir, name)
   try {
     writeFileSync(path, '', { flag: 'wx', mode: 0o600 })
   } catch (error) {
-    if (error.code === 'EEXIST') throw new Error('milestone operation is locked')
+    if (error.code === 'EEXIST') throw new Error(name + ' is locked')
     if (error.code === 'ENOENT') throw new Error('milestone approval is missing')
     throw error
   }
@@ -125,7 +128,7 @@ function access(cwd, id, action) {
   return lock(dir, () => {
     const state = load(dir)
     const target = validate(cwd, id, dir, state)
-    return action({ state, dir, target, save: () => save(dir, state) })
+    return action({ state, dir, target, refresh: () => validate(cwd, id, dir, state), save: () => save(dir, state) })
   })
 }
 
