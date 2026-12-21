@@ -1,0 +1,18 @@
+{
+  "codex": {
+    "source": "https://developers.openai.com/api/docs/pricing/",
+    "retrieved": "2026-12-21",
+    "unit": "USD per 1,000,000 tokens",
+    "models": {
+      "gpt-6.3-astra": { "input": 8, "cached": 0.4, "output": 40, "longAbove": 272000, "long": { "input": 16, "cached": 0.8, "output": 60 } },
+      "gpt-6.2-sol": { "input": 2, "cached": 0.1, "output": 10, "longAbove": 272000, "long": { "input": 4, "cached": 0.2, "output": 15 } },
+      "gpt-6.1-terra": { "input": 1, "cached": 0.05, "output": 5, "longAbove": 272000, "long": { "input": 2, "cached": 0.1, "output": 7.5 } },
+      "gpt-6-luna": { "input": 0.1, "cached": 0.01, "output": 0.5, "longAbove": 272000, "long": { "input": 0.2, "cached": 0.02, "output": 0.75 } }
+    }
+  },
+  "fx": {
+    "source": "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+    "date": "2026-12-18",
+    "usdPerEur": 1.0704
+  }
+}

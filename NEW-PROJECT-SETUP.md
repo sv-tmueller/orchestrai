@@ -4,7 +4,32 @@ Use local flow on a personally owned repo. Install OrchestrAI using the
 [host commands](README.md#install) and enable Superpowers. Installing the
 plugin leaves repository instructions alone.
 
-## Select the local workflow
+## Adopt the installed workflow
+
+Start from clean main when project rules permit the advisor. Invoke
+`/orchestrai:tm-advisor` in Claude Code or select
+`orchestrai:tm-advisor` in Codex. For a new personal repo, the advisor
+verifies the origin, ownership and permission to create a branch. Review
+and approve the exact proposed changes. Setup keeps existing project
+rules, safe local files, any unique CLAUDE.md content and CI. It detects
+test commands from the repository.
+
+When neither dev nor next exists, the approved setup creates dev from
+verified main. Never create both heads. If dev or next is already
+configured, request an upgrade preview through the advisor. The preview
+keeps that branch and shows the exact changes for the owner to approve.
+Group previews for multiple repositories into one decision. Hold targets
+with ambiguous heads, changed evidence or conflicting instructions.
+The approved upgrade is staged on its own branch for adoption under the
+repository rules. Open a fresh session to load changed instructions.
+
+The verified integration branch opts in with
+`- OrchestrAI workflow: autonomous-v1` under `## Local flow`. The first
+milestone uses one explicit design approval for its plans, review and
+integration. Release requires a separate decision on the exact pending
+changes.
+
+## Select the legacy local workflow
 
 1. Bring the local flow and scope rules from [AGENTS.md](AGENTS.md) into the
    target repo’s AGENTS.md. Keep its existing project rules, commands, tests

@@ -34,6 +34,16 @@ repository rules, milestone and Git state, then gives the branch, goal,
 last verified step and next decision. If the project prohibits the
 advisor, follow AGENTS.md manually.
 
+A verified integration branch opts into the adopted workflow with
+`- OrchestrAI workflow: autonomous-v1` under `## Local flow`. The advisor
+hands off to the installed workflow. Approving the milestone design
+covers routine plan execution, review and integration. Each milestone
+keeps its own worktree so work can resume after an interruption. When
+integration is verified, the workflow reports the result and shows the
+full pending release for a separate decision pinned to both branch tips.
+
+Legacy repositories use the following flow.
+
 1. Agree on the change and branch from the integration branch before committing a design.
    The owner approves the design, then approves the plan separately.
 2. Execute the plan, run the checks and review the result. Record the outcome
@@ -43,8 +53,8 @@ advisor, follow AGENTS.md manually.
    open one milestone PR from the integration branch to `main`, wait for the full suite and
    required checks to pass, and merge with a merge commit.
 
-For an obvious low-risk edit, show the exact change for approval before
-making it on its own branch. Verify, push the branch and report.
+In a legacy repository, show an obvious low-risk edit for exact approval
+before making it on its own branch. Verify, push the branch and report.
 
 Existing repositories can keep `next`. New setups use `dev`. Each
 repository has exactly one integration branch. The owner approves any

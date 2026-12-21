@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { resolveIntegration } from '../../tools/integration-branch.mjs'
+import { resolveIntegration, resolveWorkflow } from '../../tools/integration-branch.mjs'
 import { agents, declaration, head, rejectedEvidence, sha } from './fixtures/integration-branch/evidence.mjs'
 
 const cli = fileURLToPath(new URL('../../tools/integration-branch.mjs', import.meta.url))
+const workflowCli = fileURLToPath(new URL('../../tools/workflow-mode.mjs', import.meta.url))
 
 for (const branch of ['next', 'dev']) {
   for (const [ending, mode] of [['\n', '100644'], ['\r\n', '100755']]) {
@@ -27,9 +28,53 @@ for (const branch of ['next', 'dev']) {
   }
 }
 
+const workflowSetting = '- OrchestrAI workflow: autonomous-v1\n'
+
+for (const branch of ['next', 'dev']) {
+  test(`workflow defaults to legacy for ${branch}`, () => {
+    assert.deepEqual(resolveWorkflow([head(branch)], () => agents(declaration(branch))),
+      { branch, sha, workflow: 'legacy' })
+  })
+
+  test(`workflow selects autonomous-v1 for ${branch} from one pinned read`, () => {
+    const reads = []
+    const read = id => {
+      reads.push(id)
+      return agents(declaration(branch) + workflowSetting)
+    }
+    assert.deepEqual(resolveWorkflow([head(branch)], read), { branch, sha, workflow: 'autonomous-v1' })
+    assert.deepEqual(reads, [sha])
+    assert.deepEqual(resolveIntegration([head(branch)], read), { branch, sha })
+  })
+}
+
+test('workflow recognizes the declaration with CRLF line endings', () => {
+  const read = () => agents((declaration('dev') + workflowSetting).replaceAll('\n', '\r\n'))
+  assert.deepEqual(resolveWorkflow([head('dev')], read), { branch: 'dev', sha, workflow: 'autonomous-v1' })
+})
+
+test('workflow ignores fenced examples and unrelated sections', () => {
+  const examples = '~~~~md\n~~~\n' + workflowSetting + '~~~~\n## Examples\n' + workflowSetting
+  const read = () => agents(declaration('dev') + examples)
+  assert.deepEqual(resolveWorkflow([head('dev')], read), { branch: 'dev', sha, workflow: 'legacy' })
+})
+
+for (const [label, value] of [
+  ['duplicate', workflowSetting + workflowSetting],
+  ['empty', '- OrchestrAI workflow:\n'],
+  ['unsupported', '- OrchestrAI workflow: autonomous-v2\n']
+]) {
+  test(`workflow rejects a ${label} setting while integration discovery still resolves`, () => {
+    const read = () => agents(declaration('dev') + value)
+    assert.throws(() => resolveWorkflow([head('dev')], read), /OrchestrAI workflow/)
+    assert.deepEqual(resolveIntegration([head('dev')], read), { branch: 'dev', sha })
+  })
+}
+
 for (const [label, heads, entry] of rejectedEvidence) {
   test(`rejects ${label}`, () => {
     assert.throws(() => resolveIntegration(heads, () => entry))
+    assert.throws(() => resolveWorkflow(heads, () => entry))
   })
 }
 
@@ -76,7 +121,7 @@ function fixture(t, branch) {
   return { git, gitAt, local, mainSha, origin, remote, root, seed, integrationSha, upstream }
 }
 
-function runResolver({ git, local }) {
+function runResolver({ git, local }, entryPoint = cli) {
   const snapshot = () => [
     git('rev-parse', 'HEAD'),
     git('symbolic-ref', 'HEAD'),
@@ -84,7 +129,7 @@ function runResolver({ git, local }) {
     git('show-ref')
   ]
   const before = snapshot()
-  const result = spawnSync(process.execPath, [cli], { cwd: local, encoding: 'utf8' })
+  const result = spawnSync(process.execPath, [entryPoint], { cwd: local, encoding: 'utf8' })
   assert.deepEqual(snapshot(), before)
   return result
 }
@@ -97,6 +142,61 @@ for (const branch of ['next', 'dev']) {
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.stderr, '')
     assert.deepEqual(JSON.parse(result.stdout), { branch, sha: repo.integrationSha, mainSha: repo.mainSha })
+  })
+}
+
+for (const branch of ['next', 'dev']) {
+  for (const [workflow, remoteSetting, localSetting] of [
+    ['legacy', '', workflowSetting],
+    ['autonomous-v1', workflowSetting, '']
+  ]) {
+    test(`workflow CLI reports pinned ${workflow} on ${branch} despite opposite checkout settings`, t => {
+      const repo = fixture(t, branch)
+      writeFileSync(join(repo.seed, 'AGENTS.md'), declaration(branch) + remoteSetting)
+      repo.upstream('commit', '-am', 'set workflow mode', '--allow-empty')
+      const tip = {
+        branch,
+        sha: repo.upstream('rev-parse', 'HEAD'),
+        mainSha: repo.mainSha
+      }
+      repo.upstream('push', 'origin', branch)
+      repo.git('fetch', 'origin')
+      writeFileSync(join(repo.local, 'AGENTS.md'), declaration(branch) + localSetting)
+
+      const result = runResolver(repo, workflowCli)
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stderr, '')
+      assert.deepEqual(JSON.parse(result.stdout), { ...tip, workflow })
+
+      const integration = runResolver(repo)
+      assert.equal(integration.status, 0, integration.stderr)
+      assert.deepEqual(JSON.parse(integration.stdout), tip)
+    })
+  }
+}
+
+for (const [label, change, error] of [
+  ['a stale tracking ref', ({ upstream }) => {
+    upstream('commit', '--allow-empty', '-m', 'advance the integration head')
+    upstream('push', 'origin', 'next')
+  }, /differs from the remote head/],
+  ['duplicate workflow settings', ({ git, seed, upstream }) => {
+    writeFileSync(join(seed, 'AGENTS.md'), declaration('next') + workflowSetting + workflowSetting)
+    upstream('commit', '-am', 'declare workflow twice')
+    upstream('push', 'origin', 'next')
+    git('fetch', 'origin')
+  }, /OrchestrAI workflow/],
+  ['competing heads', ({ upstream }) => {
+    upstream('push', 'origin', 'HEAD:refs/heads/dev')
+  }, /exactly one remote integration head/]
+]) {
+  test(`workflow CLI refuses ${label} without changing checkout state`, t => {
+    const repo = fixture(t, 'next')
+    change(repo)
+    const result = runResolver(repo, workflowCli)
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, error)
   })
 }
 
