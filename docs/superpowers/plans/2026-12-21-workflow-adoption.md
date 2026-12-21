@@ -73,3 +73,22 @@ No live consumer updates, host cache edits, integration cutovers or releases.
   and repositories. Check fresh and upgraded paths, interrupted work,
   competing integrations and stale releases. Record exactly what ran and
   any unavailable live trials. Verify, commit, push and record the ledger.
+
+## Outcome
+
+Implemented in fab96cc and 14aea27. The setup helper replaces the
+unconditional setup guidance. Legacy prompts remain scoped to legacy
+repos. Ambiguous upgrades require an exact manual preview. Review fixed
+a declaration placed inside a fenced example. The regression failed
+before 7851cf1 and passed afterward.
+
+The lead installed 7851cf1 from a disposable Git marketplace on Claude
+Code 2.1.353 and Codex CLI 0.179.0, both fresh and upgraded from a65ea48.
+All four payloads matched the candidate. Each passed all 28 installed
+workflow tests. Both profile pairs passed the cross-host pause, resume,
+next integration and release preview trial. Tests exercised the installed
+tools. Live model conversations and consumer rollouts remain unverified.
+
+Independent review covered a65ea48 through 7851cf1. All 3,053 tests
+passed. No deferred minor findings. The branch remains with Thomas
+for the existing keep and integration decisions.

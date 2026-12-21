@@ -66,3 +66,15 @@ No integration writes, release, onboarding or active repo rule changes.
 - [ ] Define the plugin handoff to planning, one developer, independent
   review, fix gates, suite and Outcome without further routine approval.
   Recheck after a pause. Verify, commit, push and record the ledger.
+
+## Outcome
+
+Implemented in 8441e31 and fbd8072. Approval and worktree ownership
+stay in one clone. A paused claim can resume across hosts. A lost
+owner token requires recovery. No background service runs after exit.
+The installed CLI trial resumed a Claude Code claim in Codex after pause.
+Unattended operation across machines was outside scope.
+
+Independent review covered a65ea48 through 7851cf1. All 3,053 tests
+passed. No deferred minor findings. The branch remains with Thomas
+for the existing keep and integration decisions.

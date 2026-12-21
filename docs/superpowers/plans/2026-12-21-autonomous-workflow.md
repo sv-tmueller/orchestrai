@@ -104,3 +104,13 @@ and .claude/workflows/__tests__/integration-branch.test.mjs.
 Review only Review base..HEAD against Done means. Use the repository fix
 gate. Run npm test, record rulings, deferred minors and unverified items
 under Outcome before ledger cleanup. Keep and push the plan branch.
+
+## Outcome
+
+Implemented in fb6737d and 6e2e83d. The query reads the declaration at
+the verified tip. An absent setting selects legacy behavior. This repo
+remains on its current rules. No live adoption was attempted.
+
+Independent review covered a65ea48 through 7851cf1. All 3,053 tests
+passed. No deferred minor findings. The branch remains with Thomas
+for the existing keep and integration decisions.

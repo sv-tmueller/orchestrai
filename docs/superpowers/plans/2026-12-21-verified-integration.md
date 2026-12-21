@@ -58,3 +58,15 @@ No live integration, bypass of protection, force update or release.
 ## Review focus
 
 Do not lose ignored files during worktree cleanup.
+
+## Outcome
+
+Implemented in 21b8d50. A run stops after three moving candidates.
+Publication uses a normal fast-forward push after rechecking the target.
+Git can still accept a move to another ancestor between that check and
+push. Tests covered competing work, conflicts and interrupted pushes on
+disposable origins. No live integration or branch protection change ran.
+
+Independent review covered a65ea48 through 7851cf1. All 3,053 tests
+passed. No deferred minor findings. The branch remains with Thomas
+for the existing keep and integration decisions.

@@ -66,3 +66,16 @@ No guessed rates, billing access, automatic release or live PR.
   decline path, required checks, exact head and base revalidation, merge
   commit only and post-merge verification. No direct writes to main.
   Verify, commit, push and record the ledger.
+
+## Outcome
+
+Implemented in 07e8b4a and 40f8a29. Prices and conversion use dated
+snapshots with overrides. Missing coverage remains visible. Review fixed
+an interrupted push appearing in both included and excluded work.
+The regression failed before 7851cf1 and passed afterward. The installed
+trial excluded a second unfinished milestone. Live PR creation, billing
+and release were outside the trial.
+
+Independent review covered a65ea48 through 7851cf1. All 3,053 tests
+passed. No deferred minor findings. The branch remains with Thomas
+for the existing keep and integration decisions.
