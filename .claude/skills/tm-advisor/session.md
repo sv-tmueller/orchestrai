@@ -1,6 +1,6 @@
 # Milestone session
 
-Use the installed plugin's `.claude/tools/milestone.mjs` as `$tool`. Run
+Use `$plugin/tools/milestone.mjs` as `$tool`. Run
 these commands from the same clone. Use a design path relative to the
 original worktree root and lowercase, hyphen-separated milestone and plan
 IDs. Name the plans in execution order.

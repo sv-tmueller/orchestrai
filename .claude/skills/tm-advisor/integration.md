@@ -6,7 +6,7 @@ program and its arguments. For multiple checks, use the project's existing
 entry point that runs the full suite.
 
 ```bash
-node "$plugin/.claude/tools/integration-candidate.mjs" integrate "$id" "$owner" -- npm test
+node "$plugin/tools/integration-candidate.mjs" integrate "$id" "$owner" -- npm test
 ```
 
 The command holds a repository-wide lock across linked worktrees. It

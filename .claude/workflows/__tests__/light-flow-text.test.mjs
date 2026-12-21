@@ -32,7 +32,7 @@ describe('local advisor', () => {
 
   test('Discovery fetches only remote-tracking heads and uses the installed resolver', () => {
     assert.match(advisor, /git fetch --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin '\+refs\/heads\/\*:refs\/remotes\/origin\/\*'/)
-    assert.match(advisor, /from the repository root[^.]*node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/tools\/integration-branch\.mjs"/i)
+    assert.match(advisor, /from the repository root[^.]*node "\$plugin\/tools\/workflow-mode\.mjs"/i)
     assert.match(advisor, /trusted installed plugin's absolute equivalent/)
     assert.match(advisor, /stop if the fetch or resolver fails/i)
     assert.match(advisor, /Use only the verified `next` or `dev`/)
@@ -65,7 +65,7 @@ describe('local advisor', () => {
     assert.match(advisor, /unrelated branch[^.]*stop/i)
     assert.match(advisor, /ahead, diverged or uncertain[^.]*stop/)
     assert.match(advisor, /conflict[^.]*fresh session/)
-    assert.match(advisor, /unconfigured[^.]*setup guidance only/i)
+    assert.match(advisor, /unconfigured[^.]*setup\.md/i)
     assert.match(advisor, /Before a switch or fast-forward, if it occupies another worktree, point Thomas there and stop/)
     assert.match(advisor, /stale local next[^.]*manual guidance/)
     assert.match(advisor, /on stale next[^.]*stop/i)

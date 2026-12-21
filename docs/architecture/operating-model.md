@@ -23,13 +23,27 @@ The plugin provides five skills.
 - `tm-security-audit` gives security guidance and runs an audit on explicit
   request.
 
-Use repository notes and Git history to find the next decision. Agree
-on the outcome, then get approval first for the design and separately
-for the plan. Work on a plan branch from the integration branch. After review, Thomas tries
-the build and decides whether to keep it. Thomas integrates kept plans
-into the integration branch and authorizes one checked milestone PR from
-that branch to main.
-Merge that PR with a merge commit.
+## Workflow
+
+The verified integration branch selects the workflow in AGENTS.md. With
+`- OrchestrAI workflow: autonomous-v1` under `## Local flow`, advisor
+hands off to the separate installed workflow after checking repository
+rules and target evidence. A milestone design approval pins the scope,
+repository and target. Independent milestone worktrees and exclusive
+claims preserve each milestone's progress through interruptions.
+
+Each reviewed plan merges into its own milestone. Integration serializes
+across the repository and runs the full project suite on a candidate
+built from the latest verified integration tip. The completion report
+covers verified changes, checks, elapsed time and measured usage.
+Release needs explicit approval of the full pending range pinned to main
+and integration. The workflow opens one checked milestone PR and
+verifies the merge commit.
+
+Legacy repositories use separate design and plan approvals. After
+review, Thomas tries the build and decides whether to keep it. Thomas
+integrates kept plans and authorizes one checked milestone PR from
+integration to main. Merge that PR with a merge commit.
 
 Each repo declares one remote integration branch. New setups use `dev`
 and existing repositories can continue to use `next`. Clean main is an
