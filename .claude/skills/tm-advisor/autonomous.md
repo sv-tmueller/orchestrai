@@ -17,6 +17,15 @@ A claimed milestone can continue with its active token in the original
 session. If another worker owns it or the token is uncertain, hold it and
 report what evidence is missing. Never start a duplicate worker.
 
+On a blank request also run `node "$plugin/tools/advisor-preflight.mjs" <sha>`
+from the repository root with the pinned integration `<sha>`. If it fails,
+stop and report the error. An empty `sessions` means zero sessions and
+nothing to resume. Show the three legacy groups. Stale records are
+note edits in docs/milestone.md, not work. Show each `reviewedUnmerged` entry as
+"reviewed, unmerged: confirm disposition". For other unmerged branches the
+report says nothing about activity and names an ambiguous plan match as
+such. The sweep never blocks. Thomas decides.
+
 For a new idea, read the current milestone notes and any feedback and
 deferred work. Agree on where the idea belongs. Use Superpowers
 brainstorming in a dedicated design worktree from the verified integration

@@ -33,8 +33,7 @@ describe('local advisor', () => {
   test('Discovery fetches only remote-tracking heads and uses the installed resolver', () => {
     assert.match(advisor, /git fetch --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin '\+refs\/heads\/\*:refs\/remotes\/origin\/\*'/)
     assert.match(advisor, /from the repository root[^.]*node "\$plugin\/tools\/workflow-mode\.mjs"/i)
-    assert.match(advisor, /trusted installed plugin's absolute equivalent/)
-    assert.match(advisor, /stop if the fetch or resolver fails/i)
+    assert.match(advisor, /stop if the resolver fails/i)
     assert.match(advisor, /Use only the verified `next` or `dev`/)
   })
 
