@@ -108,3 +108,18 @@ test('holds legacy repositories', t => {
   assert.equal(preview.status, 1)
   assert.match(preview.stderr, /autonomous-v1 workflow is required/)
 })
+
+test('a verified push interrupted before local completion is included only once', t => {
+  const { cwd, origin } = release(t)
+  const dir = join(cwd, '.git/orchestrai/milestones/second')
+  mkdirSync(dir, { recursive: true })
+  const sha = git(cwd, 'rev-parse', 'origin/dev')
+  const source = git(cwd, 'rev-parse', sha + '^2')
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({
+    id: 'second', origin, step: 'complete', completedTip: source,
+    integrationCandidates: [{ sha, source, checks: { status: 'pass' } }]
+  }))
+  const preview = result(cwd, 'preview')
+  assert.ok(preview.milestones.some(row => row.path === 'docs/milestones/second.md'))
+  assert.deepEqual(preview.excluded, [])
+})

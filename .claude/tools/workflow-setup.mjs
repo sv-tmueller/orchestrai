@@ -113,8 +113,11 @@ function edits(cwd, target) {
   } else {
     updated = agents.replace(/(^- Integration branch: (?:next|dev))(\r?\n|$)/m,
       (_, line, eol) => line + (eol || '\n') + declaration + (eol || '\n'))
-    resolveWorkflow([{ ref: 'refs/heads/' + target.branch, sha: target.base }],
-      () => ({ mode: '100644', bytes: Buffer.from(updated) }))
+  }
+  const proposed = resolveWorkflow([{ ref: 'refs/heads/' + target.branch, sha: target.base }],
+    () => ({ mode: '100644', bytes: Buffer.from(updated) }))
+  if (proposed.workflow !== 'autonomous-v1') {
+    throw new Error('proposed workflow declaration is outside Local flow')
   }
   return Object.entries({ 'AGENTS.md': updated,
     'CLAUDE.md': /^@AGENTS\.md\r?$/m.test(claude) ? claude : append(claude, ['@AGENTS.md']) })

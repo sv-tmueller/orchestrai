@@ -114,3 +114,10 @@ test('tracked and ignored instruction symlinks hold', t => {
   symlinkSync('AGENTS.md', join(f.cwd, 'CLAUDE.md'))
   assert.match(f.run('preview', f.origin).stderr, /regular file|symlink/)
 })
+
+test('holds setup when the proposed declaration would only appear in an example', t => {
+  const f = fixture(t)
+  f.write('AGENTS.md', first + '\n~~~\n- Integration branch: next\n~~~\n' + local('next'))
+  f.publish('next')
+  assert.match(f.run('preview', f.origin).stderr, /workflow declaration/)
+})

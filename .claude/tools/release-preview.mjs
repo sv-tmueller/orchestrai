@@ -64,16 +64,20 @@ function milestoneCommits(cwd, range) {
 }
 
 function integrated(cwd, state, id, target) {
-  const candidate = state.integrationResult?.candidate
-  if (state.id !== id || state.origin !== target.repository || state.step !== 'integrated' || !sha(candidate)) {
-    return false
-  }
-  try {
-    git(cwd, 'merge-base', '--is-ancestor', candidate, target.head)
-    return true
-  } catch {
-    return false
-  }
+  if (state.id !== id || state.origin !== target.repository) return false
+  const candidates = state.step === 'integrated' ? [state.integrationResult?.candidate] :
+    state.step === 'complete' && sha(state.completedTip) && Array.isArray(state.integrationCandidates) ?
+      state.integrationCandidates.filter(candidate => candidate?.source === state.completedTip &&
+        candidate.checks?.status === 'pass').map(candidate => candidate.sha) : []
+  return candidates.some(candidate => {
+    if (!sha(candidate)) return false
+    try {
+      git(cwd, 'merge-base', '--is-ancestor', candidate, target.head)
+      return true
+    } catch {
+      return false
+    }
+  })
 }
 
 function exclusions(cwd, target) {
