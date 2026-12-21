@@ -1,2 +1,3 @@
 - Guard local profile: an interrupted writer can leave local-repos.json.lock behind and prevent new marks.
 - Decide how advisor should handle clones restricted to fetching main when Git refuses to create a tracking integration branch.
+- Next milestone: [Autonomous workflow and parallel milestones](superpowers/specs/2026-12-21-autonomous-workflow-design.md). Approve each design once, automate through verified integration, report time and API costs, then ask before release.
