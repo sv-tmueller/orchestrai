@@ -20,6 +20,16 @@ describe('local advisor', () => {
     assert.match(advisor, /branch, goal, last verified step and next decision/)
   })
 
+  test('Prohibited advisor gives manual switch guidance before discovery', () => {
+    const entry = advisor.split('2. Run `git fetch')[0]
+    assert.match(entry, /prohibit advisor, stop[^.]*run no commands/i)
+    assert.match(entry, /unknown[^.]*manually verify/i)
+    assert.match(entry, /clean main[^.]*verified integration branch/i)
+    assert.match(entry, /local tip matches.*`git switch <branch>`/)
+    assert.match(entry, /only on origin.*`git switch --track origin\/<branch>`/)
+    assert.match(entry, /fresh session.*invoke.*tm-advisor/)
+  })
+
   test('Discovery fetches only remote-tracking heads and uses the installed resolver', () => {
     assert.match(advisor, /git fetch --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin '\+refs\/heads\/\*:refs\/remotes\/origin\/\*'/)
     assert.match(advisor, /from the repository root[^.]*node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/tools\/integration-branch\.mjs"/i)

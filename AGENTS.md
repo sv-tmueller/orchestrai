@@ -11,7 +11,7 @@ Thomas's agreement. Follow the manual flow if advisor use is prohibited.
 ## Local flow
 
 - Flow: local
-- Integration branch: next
+- Integration branch: dev
 
 Read the milestone and trial notes before proposing work. Brainstorm with
 Thomas and agree where the idea belongs. Keep each plan to 1 to 3 human

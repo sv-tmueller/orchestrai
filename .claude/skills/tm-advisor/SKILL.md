@@ -13,7 +13,20 @@ unknown. Ask for the first missing decision and wait.
 ## Check the checkout
 
 1. Read the current repository and host instructions. If they prohibit advisor,
-   give the manual route and stop. Inspect the current branch,
+   stop and run no commands. Give Thomas this manual guidance only:
+   - Explain that main may have old rules. If the branch is unknown, explain
+     how to manually verify it with the fetch and resolver in step 2. Never
+     guess from main or a stale local branch.
+   - Only suggest a switch from clean main to a verified integration branch
+     whose rules allow advisor. Have Thomas confirm the checkout is clean,
+     the branch is free in other worktrees and no ignored files are at risk.
+     If a check fails or is uncertain, give verification steps only.
+   - Report the verified branch and use its name in the command. If the local tip matches the verified tip,
+     show `git switch <branch>`. If the branch exists only on origin, show
+     `git switch --track origin/<branch>`. Otherwise give no switch command.
+     After switching, open a fresh session there and invoke `tm-advisor` again.
+
+   When permitted, inspect the current branch,
    `git status --short --untracked-files=all` and `git worktree list`.
    Show changed paths. For a dirty checkout or detached HEAD, stop. Never change main.
 2. Run `git fetch --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin '+refs/heads/*:refs/remotes/origin/*'`.
