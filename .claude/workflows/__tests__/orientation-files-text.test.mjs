@@ -36,15 +36,19 @@ test('AGENTS.md uses no @ import syntax', () => {
   assert.equal(agents.match(/(?:^|\s)@(?:[^\s\\]|\\ )+/), null)
 })
 
-test('local plans keep approval gates and an owner keep decision', () => {
-  assert.match(agents, /approve the design/i)
-  assert.match(agents, /approve the plan/i)
-  assert.match(agents, /decides whether to keep/i)
+test('new milestones use one design approval through integration', () => {
+  assert.match(agents, /^- OrchestrAI workflow: autonomous-v1$/m)
+  const rules = agents.replace(/\s+/g, ' ')
+  assert.match(rules, /Thomas approves the design once/)
+  assert.match(rules, /integrate verified milestones into dev one at a time/)
+  assert.doesNotMatch(rules, /approve the plan|decides whether to keep/i)
 })
 
-test('the shortcut needs approval of the exact edit before implementation', () => {
-  assert.match(agents, /show the exact edit/i)
-  assert.match(agents, /wait for approval/i)
+test('release requires a separate decision and a checked merge commit', () => {
+  const rules = agents.replace(/\s+/g, ' ')
+  assert.match(rules, /Ask Thomas before releasing the exact pending changes to main/)
+  assert.match(rules, /checked milestone PR with a merge commit/)
+  assert.match(rules, /Never push directly to main/)
 })
 
 test('local advisor owns entry and inbox stays explicit', () => {

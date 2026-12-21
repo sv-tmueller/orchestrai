@@ -12,23 +12,19 @@ Thomas's agreement. Follow the manual flow if advisor use is prohibited.
 
 - Flow: local
 - Integration branch: dev
+- OrchestrAI workflow: autonomous-v1
 
-Read the milestone and trial notes before proposing work. Brainstorm with
-Thomas and agree where the idea belongs. Keep each plan to 1 to 3 human
-hours. Split larger work before starting. Use Superpowers brainstorming
-and writing-plans. Cut the plan branch from the integration branch before committing the
-design in docs/superpowers/specs/. Record the starting SHA as `Review base:`
-in the plan under docs/superpowers/plans/. On project-sized designs, one
-fresh builder check lists open questions. Ask Thomas to approve the design,
-then write and commit the plan and ask him to approve the plan before building.
+Use the installed OrchestrAI workflow for new milestones. Thomas approves
+the design once. Run plans in order within each milestone, review and test,
+then integrate verified milestones into dev one at a time. Ask Thomas before
+releasing the exact pending changes to main through a checked milestone PR
+with a merge commit. Never push directly to main. Keep in-flight legacy
+plans on their original rules.
 
-For an obvious low-risk change that fits in one message, show the exact edit
-and wait for approval. Make it on its own branch from the integration branch, verify, commit,
-push the branch and report. Skip the formal design, plan and review. Use a
-normal plan for uncertain changes or ones affecting safety or data.
-
-Execute normal plans with superpowers:executing-plans, Native, never
-subagent-driven-development. Thomas tries the build and decides whether to keep it.
+Use Superpowers brainstorming, writing-plans and Native executing-plans.
+Keep plans to 1 to 3 human hours. Record the starting SHA as `Review base:`.
+Commit designs in docs/superpowers/specs/ and plans in docs/superpowers/plans/.
+Use the plugin's milestone and plan worktrees.
 
 - Models: the session's model is the higher tier. Dispatch the builder check and the reviewer on it. Dispatch the developer one tier lower (Fable to Opus, Opus to Sonnet). Never dispatch anything on a model above the session's.
 - Effort: medium for the session and every sub-agent.
@@ -42,11 +38,12 @@ subagent-driven-development. Thomas tries the build and decides whether to keep 
 - Push the plan branch to origin after each completed task. It is not a shared branch.
 - At finish: keep the plan branch and push it. No PR. Do not show the finish menu.
 - Before deleting the ledger: append "## Outcome" to the plan file (rulings, deferred minors, not verified) and commit it.
-- Never push or merge to main or to the integration branch. Thomas merges kept plans into the integration branch. main changes only by the milestone PR.
-- The milestone PR is merged with a merge commit, never squash or rebase.
 - Read GitHub issues only when Thomas requests inbox triage. Preview, hold uncertain items, and get approval for exact backlog lines before saving. After integration into the remote integration branch, preview eligible numbers and confirm before closing that exact list on a separate request.
 - Notes from trying the build live in docs/feedback.md; read it before proposing work.
-- docs/milestone.md names the current milestone, its "Done means", and its plans. Read it before proposing work; say whether a new idea belongs to it, to docs/later.md, or to the next milestone.
+
+Read docs/milestones/<id>.md or the legacy docs/milestone.md before
+proposing work. Agree whether an idea belongs here, in docs/later.md or
+in a new milestone.
 
 Scope rules:
 
