@@ -268,3 +268,33 @@ activity". State that the sweep never blocks and Thomas decides.
 `feat: check plugin trust before tools and sweep legacy work on a blank start`
 
 Then stop and report.
+
+## Outcome
+
+Built in four commits, reviewed at 2d3eef2 with verdict PASS and no fixes.
+
+Rulings
+
+- Thomas accepted the wider wrap of advisor step 2. `SKILL.md` stays at
+  124 lines. No rule was reworded. The two named deletions alone did not
+  pay for the new text.
+- `light-flow-text.test.mjs` changed outside the file map. It asserted the
+  two phrases the design deletes.
+- The tool tells a missing file from a failure with `git ls-tree`, because
+  `git cat-file -e` exits the same way for both.
+- The tool also refuses an integration commit that is not in the clone.
+- A plan file matches only as `<date>-<slug>.md`, stricter than the design.
+
+Deferred, see docs/later.md
+
+- Run from a subdirectory, the tool misfiles reviewed branches.
+- The trust lookup also matches heads ending in `/main`, `/dev` or `/next`.
+- Step 2 implies, but does not state, that an outside `$plugin` is trusted
+  and that the second hold reports path and HEAD.
+- Session plan branches are skipped by directory name.
+
+Not verified
+
+- No live advisor run of the new step 2 or the blank-start handoff.
+- The "remote head is not fetched" error has no test.
+- Behaviour against a hosted remote. Tests use local bare remotes.
