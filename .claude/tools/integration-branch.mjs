@@ -81,7 +81,7 @@ export function resolveWorkflow(heads, readAgents) {
   return { branch, sha, workflow: 'autonomous-v1' }
 }
 
-export function resolveGit(cwd) {
+function resolveGitEvidence(cwd, resolve) {
   const git = (...args) => {
     try {
       return execFileSync('git', args, {
@@ -125,7 +125,7 @@ export function resolveGit(cwd) {
 
   const candidates = [...heads].filter(([ref]) => ref !== headRef('main'))
     .map(([ref, sha]) => ({ ref, sha }))
-  const resolved = resolveIntegration(candidates, sha => {
+  const resolved = resolve(candidates, sha => {
     const branch = candidates[0].ref.slice('refs/heads/'.length)
     verifyTracking(branch, sha)
     const tree = git('ls-tree', '--full-tree', '-z', sha, '--', 'AGENTS.md').toString()
@@ -135,6 +135,14 @@ export function resolveGit(cwd) {
   })
 
   return { ...resolved, mainSha }
+}
+
+export function resolveGit(cwd) {
+  return resolveGitEvidence(cwd, resolveIntegration)
+}
+
+export function resolveGitWorkflow(cwd) {
+  return resolveGitEvidence(cwd, resolveWorkflow)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
