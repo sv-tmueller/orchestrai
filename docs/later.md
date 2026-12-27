@@ -6,3 +6,4 @@
 - Advisor preflight: a plan file matches only as `<date>-<slug>.md`. The design says "ending in `-<slug>.md`". Align one with the other.
 - Advisor step 2: say outright that a `$plugin` outside the checkout is trusted, and that the hold after the resolver reports the path and HEAD too.
 - Advisor preflight: session plan branches are left out by session directory name (`plan/<id>/...`), not by the branches recorded in session state.
+- Proposed milestone after review-fixes: [review quality and developer choice](challenge/review-verdict.md). Test risk-based model selection and independent review on a real feature.
