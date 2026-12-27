@@ -90,8 +90,11 @@ application runtime, installation step, typecheck or lint.
   with cancel-in-progress. Fix CI cost in the workflow. Keep private repos private.
 - Never bypass hooks or introduce an undeclared dependency. Explain new dependencies
   in the milestone PR. Never push directly to main.
-- Use plain, short English in docs, comments, commits and PRs. Avoid em dashes and
-  AI clichés. Comment only to explain a non-obvious reason. Let the code
-  show what it does.
+- Write new text in ASD-STE100 Simplified Technical English. Obey `docs/writing-guide.md`.
+  This rule is for rules, guides, skills, templates, issue text, pull request text,
+  commit text and reports. It is not for code, names, commands, quoted text, files from
+  other projects and old documents. Do not use em dashes.
+- Write a comment in code only to tell why the code is necessary, if that is not clear.
+  Let the code show what it does.
 - Leave the plugin version unset in both manifests. Claude Code uses the
   commit to identify an update.
