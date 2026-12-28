@@ -55,6 +55,17 @@ describe('tm-advisor', () => {
     assert.match(text, /Write nothing to that repository/)
     assert.doesNotMatch(text, /\bg(?:h|it) /)
   })
+
+  test('it writes nothing before the flow check', () => {
+    const steps = advisor.split('\n').filter((line) => /^\d+\. /.test(line))
+    const check = steps.findIndex((step) => step.includes('do the part "No flow section"'))
+    assert.ok(check > 0, 'no flow check after the read')
+    const before = steps.slice(0, check).join('\n')
+    assert.ok(before.includes('`gh api "repos/{owner}/{repo}/contents/AGENTS.md?ref=main" -H "Accept: application/vnd.github.raw"`'))
+    // A fetch also writes: it moves refs and can make tags.
+    assert.doesNotMatch(before, /\b(?:fetch|pull|clone|checkout|switch|worktree|git|gh (?!api "repos))\b/i)
+    assert.match(steps[check], /absent/)
+  })
 })
 
 describe('retired workflow references', () => {
