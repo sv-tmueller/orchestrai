@@ -136,22 +136,25 @@ function protectionPath(target) {
 const validApp = id => id === -1 || (Number.isSafeInteger(id) && id > 0)
 const checkName = name => typeof name === 'string' && name.trim().length > 0
 
+// GitHub refuses a body with both `contexts` and `checks`.
+function validChecks(rsc) {
+  if (!isObject(rsc) || typeof rsc.strict !== 'boolean') return false
+  if (hasExactKeys(rsc, ['strict', 'contexts'])) {
+    return Array.isArray(rsc.contexts) && rsc.contexts.every((c) => typeof c === 'string' && c !== '') &&
+      // Without strict, two green PRs can merge with no test of the combination.
+      (rsc.strict || rsc.contexts.length === 0)
+  }
+  return hasExactKeys(rsc, ['strict', 'checks']) && rsc.strict &&
+    Array.isArray(rsc.checks) && rsc.checks.length > 0 && rsc.checks.every((c) =>
+      isObject(c) && checkName(c.context) && (hasExactKeys(c, ['context']) ||
+        (hasExactKeys(c, ['context', 'app_id']) && validApp(c.app_id))))
+}
+
 function validProtectionBody(b) {
   if (!isObject(b) || !hasExactKeys(b, PUT_KEYS)) return false
-  const rsc = b.required_status_checks
   const rpr = b.required_pull_request_reviews
   return (
-    isObject(rsc) &&
-    (hasExactKeys(rsc, ['strict', 'contexts']) ||
-      (hasExactKeys(rsc, ['strict', 'contexts', 'checks']) && rsc.contexts?.length === 0 &&
-       Array.isArray(rsc.checks) && rsc.checks.length > 0 && rsc.checks.every(c =>
-         isObject(c) && checkName(c.context) && (hasExactKeys(c, ['context']) ||
-           (hasExactKeys(c, ['context', 'app_id']) && validApp(c.app_id)))))) &&
-    typeof rsc.strict === 'boolean' &&
-    Array.isArray(rsc.contexts) &&
-    // Without strict, two green PRs can merge with no test of the combination.
-    (rsc.strict || (rsc.contexts.length === 0 && rsc.checks === undefined)) &&
-    rsc.contexts.every((c) => typeof c === 'string' && c !== '') &&
+    validChecks(b.required_status_checks) &&
     b.enforce_admins === true &&
     isObject(rpr) &&
     hasExactKeys(rpr, REVIEW_KEYS) &&
@@ -411,7 +414,7 @@ export function buildWrites(target, facts) {
     path: protectionPath(target),
     body: {
       required_status_checks: providers.length
-        ? { strict: plan.strict, contexts: [], checks }
+        ? { strict: plan.strict, checks }
         : { strict: plan.strict, contexts: plan.requiredChecks },
       enforce_admins: true,
       required_pull_request_reviews: {

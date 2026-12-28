@@ -1367,9 +1367,10 @@ describe('isAllowedWrite', () => {
     ['an extra review key', okPut({ required_pull_request_reviews: { ...put.body.required_pull_request_reviews, bypass_pull_request_allowances: {} } })],
     ['no review block', okPut({ required_pull_request_reviews: null })],
     ['strict off and a required check', okPut({ required_status_checks: { strict: false, contexts: ['Unit tests'] } })],
-    ['strict off and a required check of one app', okPut({ required_status_checks: { strict: false, contexts: [], checks: [{ context: 'Unit tests', app_id: 7 }] } })],
+    ['strict off and a required check of one app', okPut({ required_status_checks: { strict: false, checks: [{ context: 'Unit tests', app_id: 7 }] } })],
     ['a strict value that is not a boolean', okPut({ required_status_checks: { strict: 'true', contexts: ['Unit tests'] } })],
-    ['checks next to contexts', okPut({ required_status_checks: { strict: true, contexts: [], checks: [] } })],
+    ['checks next to contexts', okPut({ required_status_checks: { strict: true, contexts: [], checks: [{ context: 'Unit tests', app_id: 7 }] } })],
+    ['an empty list of checks', okPut({ required_status_checks: { strict: true, checks: [] } })],
     ['an empty context name', okPut({ required_status_checks: { strict: true, contexts: [''] } })],
     ['contexts not an array', okPut({ required_status_checks: { strict: true, contexts: 'Unit tests' } })],
     ['a null status block', okPut({ required_status_checks: null })],
@@ -1463,12 +1464,15 @@ describe('runApply', () => {
         state.writes.push({ method: 'PUT', path: protPath, body: JSON.parse(input) })
         if (state.failPut) return state.failPut
         const b = JSON.parse(input)
+        const rsc = b.required_status_checks
+        // GitHub answers 422 when the body has both forms of the check list.
+        if (rsc.contexts && rsc.checks) return fail(422, 'Invalid request.')
         const on = (v) => ({ enabled: v })
         state.protection = {
           required_status_checks: {
-            strict: b.required_status_checks.strict,
-            contexts: b.required_status_checks.contexts,
-            checks: b.required_status_checks.checks ?? b.required_status_checks.contexts.map((context) => ({ context, app_id: null })),
+            strict: rsc.strict,
+            contexts: rsc.contexts ?? rsc.checks.map((c) => c.context),
+            checks: rsc.checks ?? rsc.contexts.map((context) => ({ context, app_id: null })),
           },
           enforce_admins: on(b.enforce_admins),
           required_pull_request_reviews: { ...b.required_pull_request_reviews },
@@ -1578,7 +1582,7 @@ describe('runApply', () => {
       assert.deepEqual(fake.state.writes, [])
       assert.equal(invoke('--confirm', tokenOf(invoke().text)).code, 0)
       assert.deepEqual(fake.state.writes[0].body.required_status_checks, {
-        strict: true, contexts: [], checks: [checks[0], checks[1], { context: 'test', app_id: -1 }],
+        strict: true, checks: [checks[0], checks[1], { context: 'test', app_id: -1 }],
       })
     })
 
