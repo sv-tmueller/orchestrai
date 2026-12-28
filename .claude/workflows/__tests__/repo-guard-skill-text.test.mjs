@@ -5,12 +5,13 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const dir = new URL('../../skills/tm-repo-guard/', import.meta.url)
-test('skill requires the same fresh approval for either spelling', () => {
+test('skill requires a fresh approval and names no tool of one host', () => {
   const skill = readFileSync(new URL('SKILL.md', dir), 'utf8').replace(/\s+/g, ' ')
-  for (const phrase of ['apply <repo>', 'apply <repo> --local', 'fresh yes', 'exact token', 'new preview']) {
+  for (const phrase of ['apply <repo>', 'fresh yes', 'exact token', 'new preview']) {
     assert.ok(skill.includes(phrase), phrase)
   }
-  assert.doesNotMatch(skill, /--install|--test|statuses <repo>/)
+  assert.doesNotMatch(skill, /--local|--install|--test|statuses <repo>/)
+  assert.doesNotMatch(skill, /Claude|Codex|Bash|Skill tool|settings\.json/i)
 })
 
 test('retired statuses command fails before running gh', () => {

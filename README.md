@@ -47,7 +47,8 @@ The section "Flow" in AGENTS.md has the full rules.
 - `tm-reviewer` starts the reviewer role for one issue. Use a new session.
   In Claude Code, type `/orchestrai:tm-reviewer <issue number>`.
   In Codex, select `orchestrai:tm-reviewer` and give the issue number.
-- `tm-repo-guard` examines the branch protection. After a confirmation, it can set the protection.
+- `tm-repo-guard` shows the branch protection of each repository. After a confirmation, it writes the protection of one repository.
+  The guard is the branch protection on GitHub and nothing else.
 - `tm-grill-me` asks questions to make a proposal clear.
 - `tm-security-audit` gives security guidance. It does an audit only when Thomas tells it to do that.
 
