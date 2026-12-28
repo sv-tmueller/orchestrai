@@ -147,8 +147,10 @@ function validProtectionBody(b) {
        Array.isArray(rsc.checks) && rsc.checks.length > 0 && rsc.checks.every(c =>
          isObject(c) && checkName(c.context) && (hasExactKeys(c, ['context']) ||
            (hasExactKeys(c, ['context', 'app_id']) && validApp(c.app_id)))))) &&
-    rsc.strict === false &&
+    typeof rsc.strict === 'boolean' &&
     Array.isArray(rsc.contexts) &&
+    // Without strict, two green PRs can merge with no test of the combination.
+    (rsc.strict || (rsc.contexts.length === 0 && rsc.checks === undefined)) &&
     rsc.contexts.every((c) => typeof c === 'string' && c !== '') &&
     b.enforce_admins === true &&
     isObject(rpr) &&
@@ -369,10 +371,13 @@ export function planChanges(facts) {
     if (!verified) blocked = 'could not read protection'
   }
 
+  // No protection reads as every item off.
+  const p = protection?.kind === 'present' ? protection : null
+  // The owner decided that a rule with no required checks stays as it is.
+  const strict = !p || requiredChecks.length > 0 || p.strict === true
+
   const changes = []
   if (!blocked) {
-    // No protection reads as every item off.
-    const p = protection.kind === 'present' ? protection : null
     const have = p?.requiredChecks ?? []
     if (!p) changes.push('branch protection')
     if (!p || !p.prRequired) changes.push('PR required')
@@ -380,11 +385,11 @@ export function planChanges(facts) {
     if (!p || !p.forcePushesOff) changes.push('force pushes off')
     if (!p || !p.deletionsOff) changes.push('deletion off')
     if (!p || !p.enforceAdmins) changes.push('applies to admins')
-    if (p?.strict) changes.push('up to date off')
+    if (strict && !p?.strict) changes.push('up to date required')
     for (const name of requiredChecks) if (!have.includes(name)) changes.push(`required check: ${name}`)
     for (const name of have) if (!requiredChecks.includes(name)) changes.push(`stop requiring: ${name}`)
   }
-  return { blocked, changes, requiredChecks, layers }
+  return { blocked, changes, requiredChecks, strict, layers }
 }
 
 export function evaluate(facts) {
@@ -406,8 +411,8 @@ export function buildWrites(target, facts) {
     path: protectionPath(target),
     body: {
       required_status_checks: providers.length
-        ? { strict: false, contexts: [], checks }
-        : { strict: false, contexts: plan.requiredChecks },
+        ? { strict: plan.strict, contexts: [], checks }
+        : { strict: plan.strict, contexts: plan.requiredChecks },
       enforce_admins: true,
       required_pull_request_reviews: {
         required_approving_review_count: 0,

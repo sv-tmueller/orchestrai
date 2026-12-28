@@ -567,7 +567,7 @@ const PROTECTED = {
   prRequired: true,
   forcePushesOff: true,
   enforceAdmins: true,
-  strict: false,
+  strict: true,
   deletionsOff: true,
   noApprovalNeeded: true,
   carry: CARRY_FALSE,
@@ -592,7 +592,7 @@ const FIXTURES = {
   'force pushes on': baseFacts({ protection: { ...PROTECTED, forcePushesOff: false } }),
   'deletion on': baseFacts({ protection: { ...PROTECTED, deletionsOff: false } }),
   'not applied to admins': baseFacts({ protection: { ...PROTECTED, enforceAdmins: false } }),
-  'strict on': baseFacts({ protection: { ...PROTECTED, strict: true } }),
+  'strict off': baseFacts({ protection: { ...PROTECTED, strict: false } }),
   'observed check is not required': baseFacts({ ciChecks: ['Unit tests', 'lint'] }),
   blocked: baseFacts({ protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' } }),
   'copied fields set': baseFacts({
@@ -627,6 +627,7 @@ describe('planChanges', () => {
       'force pushes off',
       'deletion off',
       'applies to admins',
+      'up to date required',
       'required check: Unit tests',
     ])
   })
@@ -645,7 +646,7 @@ describe('planChanges', () => {
     const protection = classifyProtection({
       code: 0,
       stdout: JSON.stringify({
-        required_status_checks: { strict: false, contexts: ['Unit tests'] },
+        required_status_checks: { strict: true, contexts: ['Unit tests'] },
         required_pull_request_reviews: { required_approving_review_count: 0, require_code_owner_reviews: true },
         allow_force_pushes: { enabled: false },
         allow_deletions: { enabled: false },
@@ -667,10 +668,14 @@ describe('planChanges', () => {
     assert.deepEqual(planChanges(FIXTURES['not applied to admins']).changes, ['applies to admins'])
   })
 
-  test('strict on is turned off, and strict off or no protection lists nothing for it', () => {
-    assert.deepEqual(planChanges(FIXTURES['strict on']).changes, ['up to date off'])
+  test('strict off is turned on for a rule with required checks and for a new rule', () => {
+    assert.deepEqual(planChanges(FIXTURES['strict off']).changes, ['up to date required'])
     assert.deepEqual(planChanges(baseFacts()).changes, [])
-    assert.ok(!planChanges(baseFacts({ protection: { kind: 'none' } })).changes.some((c) => /up to date/.test(c)))
+    for (const ciChecks of [['Unit tests'], []]) {
+      const facts = baseFacts({ ciChecks, protection: { kind: 'none' } })
+      assert.ok(planChanges(facts).changes.includes('up to date required'))
+      assert.equal(buildWrites(TARGET, facts)[0].body.required_status_checks.strict, true)
+    }
   })
 
   test('observed jobs add no requirement to an existing rule', () => {
@@ -679,10 +684,15 @@ describe('planChanges', () => {
     assert.deepEqual(got.requiredChecks, ['Unit tests'])
   })
 
-  test('an existing rule with no required checks stays that way', () => {
-    const got = planChanges(baseFacts({ protection: { ...PROTECTED, requiredChecks: [] } }))
-    assert.deepEqual(got.changes, [])
-    assert.deepEqual(got.requiredChecks, [])
+  test('an existing rule with no required checks stays that way, with strict on or off', () => {
+    for (const strict of [true, false]) {
+      const protection = { ...PROTECTED, requiredChecks: [], strict }
+      const got = planChanges(baseFacts({ protection }))
+      assert.deepEqual(got.changes, [])
+      assert.deepEqual(got.requiredChecks, [])
+      const [put] = buildWrites(TARGET, baseFacts({ protection: { ...protection, enforceAdmins: false } }))
+      assert.deepEqual(put.body.required_status_checks, { strict, contexts: [] })
+    }
   })
 
   test('unavailable protection is blocked and yields no changes', () => {
@@ -718,7 +728,7 @@ describe('evaluate', () => {
 
   test('protection gaps show as missing', () => {
     assert.deepEqual(evaluate(FIXTURES['not applied to admins']).missing, ['applies to admins'])
-    assert.deepEqual(evaluate(FIXTURES['strict on']).missing, ['up to date off'])
+    assert.deepEqual(evaluate(FIXTURES['strict off']).missing, ['up to date required'])
     assert.deepEqual(evaluate(FIXTURES['deletion on']).missing, ['deletion off'])
     assert.deepEqual(evaluate(FIXTURES['approving count above 0']).missing, ['no approving review required'])
   })
@@ -768,7 +778,7 @@ describe('collect', () => {
     // A tidy public repo, fully set up.
     'api repos/octo/widget-api': json({ private: false, allow_auto_merge: true, allow_squash_merge: true, default_branch: 'main' }),
     'api repos/octo/widget-api/branches/main/protection': json({
-      required_status_checks: { strict: false, contexts: ['Unit tests'] },
+      required_status_checks: { strict: true, contexts: ['Unit tests'] },
       required_pull_request_reviews: { required_approving_review_count: 0 },
       allow_deletions: { enabled: false },
       allow_force_pushes: { enabled: false },
@@ -1190,7 +1200,7 @@ const noProtection = baseFacts({ protection: { kind: 'none' } })
 // ---------------------------------------------------------------------------
 describe('buildWrites', () => {
   const putBody = (over = {}) => ({
-    required_status_checks: { strict: false, contexts: ['Unit tests'] },
+    required_status_checks: { strict: true, contexts: ['Unit tests'] },
     enforce_admins: true,
     required_pull_request_reviews: {
       required_approving_review_count: 0,
@@ -1314,6 +1324,12 @@ describe('isAllowedWrite', () => {
     assert.equal(isAllowedWrite(putArgs, put.body, TARGET), true)
   })
 
+  test('accepts a rule with no required checks, with strict on or off', () => {
+    for (const strict of [true, false]) {
+      assert.equal(isAllowedWrite(putArgs, okPut({ required_status_checks: { strict, contexts: [] } }), TARGET), true)
+    }
+  })
+
   test('encodes the branch the same way the path builder does', () => {
     const target = { repo: 'octo/widget', branch: 'release/1' }
     const args = ['api', '-X', 'PUT', 'repos/octo/widget/branches/release%2F1/protection', '--input', '-']
@@ -1382,10 +1398,12 @@ describe('isAllowedWrite', () => {
     ['last-push approval', okPut({ required_pull_request_reviews: { ...put.body.required_pull_request_reviews, require_last_push_approval: true } })],
     ['an extra review key', okPut({ required_pull_request_reviews: { ...put.body.required_pull_request_reviews, bypass_pull_request_allowances: {} } })],
     ['no review block', okPut({ required_pull_request_reviews: null })],
-    ['strict on', okPut({ required_status_checks: { strict: true, contexts: [] } })],
-    ['checks next to contexts', okPut({ required_status_checks: { strict: false, contexts: [], checks: [] } })],
-    ['an empty context name', okPut({ required_status_checks: { strict: false, contexts: [''] } })],
-    ['contexts not an array', okPut({ required_status_checks: { strict: false, contexts: 'Unit tests' } })],
+    ['strict off and a required check', okPut({ required_status_checks: { strict: false, contexts: ['Unit tests'] } })],
+    ['strict off and a required check of one app', okPut({ required_status_checks: { strict: false, contexts: [], checks: [{ context: 'Unit tests', app_id: 7 }] } })],
+    ['a strict value that is not a boolean', okPut({ required_status_checks: { strict: 'true', contexts: ['Unit tests'] } })],
+    ['checks next to contexts', okPut({ required_status_checks: { strict: true, contexts: [], checks: [] } })],
+    ['an empty context name', okPut({ required_status_checks: { strict: true, contexts: [''] } })],
+    ['contexts not an array', okPut({ required_status_checks: { strict: true, contexts: 'Unit tests' } })],
     ['a null status block', okPut({ required_status_checks: null })],
     ['a copied value that is not a boolean', okPut({ lock_branch: 'false' })],
     ['a non-boolean dismiss_stale_reviews', okPut({ required_pull_request_reviews: { ...put.body.required_pull_request_reviews, dismiss_stale_reviews: 'true' } })],
@@ -1504,7 +1522,7 @@ describe('runApply', () => {
   const tokenOf = (text) => text.match(/^confirm token: ([0-9a-f]{12})$/m)?.[1]
   // A fully set up repo, as the fake reports it.
   const SET_UP_PROTECTION = {
-    required_status_checks: { strict: false, contexts: ['Unit tests'], checks: [{ context: 'Unit tests', app_id: null }] },
+    required_status_checks: { strict: true, contexts: ['Unit tests'], checks: [{ context: 'Unit tests', app_id: null }] },
     enforce_admins: { enabled: true },
     required_pull_request_reviews: { required_approving_review_count: 0 },
     allow_force_pushes: { enabled: false },
@@ -1514,7 +1532,7 @@ describe('runApply', () => {
   // Fully set up when the six labels exist: the review check is required with them.
   const REVIEWED_PROTECTION = {
     ...SET_UP_PROTECTION,
-    required_status_checks: { strict: false, contexts: ['Unit tests', 'orchestrai/review'] },
+    required_status_checks: { strict: true, contexts: ['Unit tests', 'orchestrai/review'] },
   }
 
   describe('Apply', () => {
@@ -1558,6 +1576,27 @@ describe('runApply', () => {
       assert.equal(fake.state.writes.length, 1)
     })
 
+    test('turns on the up-to-date requirement of an existing rule', () => {
+      const required_status_checks = { ...SET_UP_PROTECTION.required_status_checks, strict: false }
+      const { invoke, fake } = fixture({ protection: { ...SET_UP_PROTECTION, required_status_checks } })
+      const preview = invoke()
+      assert.match(preview.text, /changes:\n  up to date required\n/)
+      assert.equal(invoke('--confirm', tokenOf(preview.text)).code, 0)
+      assert.equal(fake.state.writes[0].body.required_status_checks.strict, true)
+      assert.match(invoke().text, /nothing to change/)
+    })
+
+    test('a reread with the up-to-date requirement off cannot report success', () => {
+      const { invoke, fake } = fixture()
+      const token = tokenOf(invoke().text)
+      const run = (args, input) => {
+        const response = fake.run(args, input)
+        if (input) fake.state.protection.required_status_checks.strict = false
+        return response
+      }
+      assert.equal(runApply(run, ['widget', '--confirm', token]).code, 1)
+    })
+
     test('keeps required apps, including multiple providers for one check', () => {
       const checks = [{ context: 'lint', app_id: 7 }, { context: 'lint', app_id: 8 }, { context: 'test', app_id: null }]
       const protection = { ...SET_UP_PROTECTION, required_status_checks: {
@@ -1571,7 +1610,7 @@ describe('runApply', () => {
       assert.deepEqual(fake.state.writes, [])
       assert.equal(invoke('--confirm', tokenOf(invoke().text)).code, 0)
       assert.deepEqual(fake.state.writes[0].body.required_status_checks, {
-        strict: false, contexts: [], checks: [checks[0], checks[1], { context: 'test', app_id: -1 }],
+        strict: true, contexts: [], checks: [checks[0], checks[1], { context: 'test', app_id: -1 }],
       })
     })
 
