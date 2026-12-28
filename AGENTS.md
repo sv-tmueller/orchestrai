@@ -2,7 +2,7 @@
 
 OrchestrAI is the personal plugin of Thomas for his own repositories.
 
-Do not use `tm-advisor` in this repository. Obey the section "Flow".
+Obey the section "Flow".
 
 ## Flow
 
@@ -130,13 +130,6 @@ This repository has no application, no installation step, no typecheck and no li
   See `docs/operations/` for the operational rules. Keep the docs in the scope aligned with the code.
 - Change shared tools here first. The plugin distributes them.
 - Use the `tm-` prefix for skills and new project commands.
-- A file with a line-cap test (today the advisor skill) is paid for, not squeezed. A change that adds lines
-  to one has a `Pays with:` bullet in its issue. The bullet names the rule
-  the change deletes, or the text a script replaces. Moving text to a
-  reference file is not payment. Nobody rewords a rule the issue does not name
-  to make room. A session that cannot fit the change reports `NEEDS_CONTEXT` with
-  the line arithmetic. Raising a cap is the owner's decision. Reasons:
-  `docs/superpowers/specs/2026-12-13-line-cap-payment-design.md`.
 - Use conventional commits (feat, fix, chore, docs, test, refactor, perf, build, ci).
   Write the subject in lowercase and in the imperative, without a period. Tell why in the body.
 - For logic with a correct answer, write the test first and make sure that it fails.

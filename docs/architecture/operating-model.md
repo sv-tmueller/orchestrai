@@ -28,13 +28,11 @@ A test compares the two texts.
 
 ## Skills
 
-- `tm-advisor` is the entry point of the old milestone flow. This repository does not use it.
-- `tm-inbox` examines GitHub issues only when Thomas tells it to do that.
+- `tm-advisor` makes one issue from an idea of Thomas. It adds the label `ready` after his approval.
+- `tm-developer` starts the developer role for one issue.
+- `tm-reviewer` starts the reviewer role for one issue.
 - `tm-repo-guard` examines the branch protection. After a confirmation, it can set the protection.
 - `tm-grill-me` asks questions to make a proposal clear.
 - `tm-security-audit` gives security guidance. It does an audit only when Thomas tells it to do that.
 
-## Old milestone flow
-
-The plugin contains the old milestone flow until #709 is merged. Other repositories use it until #708 moves them.
-The [setup guide](../../NEW-PROJECT-SETUP.md) and the [README](../../README.md) tell how to use it.
+The [README](../../README.md) gives the command of each role. The [setup guide](../../NEW-PROJECT-SETUP.md) tells how to add the flow to a repository.

@@ -1,5 +1,7 @@
 # Integration branch rollout
 
+> **Historical.** See the [current operating model](../architecture/operating-model.md).
+
 ## Release compatibility first
 
 Release support for both branch names through one checked milestone PR
