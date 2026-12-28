@@ -1,55 +1,40 @@
 # Operating model
 
-This is a living architecture decision. Revisit it with Thomas before
-changing it.
+This is a locked architecture decision. Only Thomas can open it again.
 
-OrchestrAI is Thomas’s personal plugin for his own repositories. Start
-with `/orchestrai:tm-advisor` in Claude Code or select
-`orchestrai:tm-advisor` in Codex. Both hosts use the same plugin directory.
+OrchestrAI is the personal plugin of Thomas for his own repositories.
+Each repository has its rules in its AGENTS.md. [AGENTS.md](../../AGENTS.md) has the rules of this repository.
+The rules name no vendor, no model and no agent tool.
 
-Each repository owns its project rules in AGENTS.md. Claude Code reads
-them through CLAUDE.md. Follow the project’s own rules on the current
-checkout. If they prohibit the advisor, use AGENTS.md for the manual flow.
-See the [setup guide](../../NEW-PROJECT-SETUP.md) for adoption.
+## Source of truth
 
-The plugin provides five skills.
+GitHub holds all work: issues, branches and pull requests. No work state stays on one computer.
+One issue gives one branch, one worktree and one pull request to `main`.
 
-- `tm-advisor` starts or resumes local milestone work from a blank request
-  or an idea.
-- `tm-inbox` reviews GitHub issues only when Thomas asks.
-- `tm-repo-guard` checks protection and offers a confirmed local setup for
-  eligible personal repositories. Its decisions are advisory.
-- `tm-grill-me` asks questions to clarify a proposal.
-- `tm-security-audit` gives security guidance and runs an audit on explicit
-  request.
+## Flow
 
-## Workflow
+The flow has three parts: plan, build and merge. A review comes before the merge if the issue does not say `Review: no`.
 
-The verified integration branch selects the workflow in AGENTS.md. With
-`- OrchestrAI workflow: autonomous-v1` under `## Local flow`, advisor
-hands off to the separate installed workflow after checking repository
-rules and target evidence. A milestone design approval pins the scope,
-repository and target. Independent milestone worktrees and exclusive
-claims preserve each milestone's progress through interruptions.
+- **Plan:** the plan session writes the issue. Thomas approves it one time. The label `ready` is the mark of that approval.
+- **Build:** the developer builds to "Done means" and writes the tested commit and each result in the pull request.
+- **Review:** a new session examines the change. It corrects small defects in one round.
+- **Merge:** the last session merges the tested commit when each check is green. No second approval is necessary.
 
-Each reviewed plan merges into its own milestone. Integration serializes
-across the repository and runs the full project suite on a candidate
-built from the latest verified integration tip. The completion report
-covers verified changes, checks, elapsed time and measured usage.
-Release needs explicit approval of the full pending range pinned to main
-and integration. The workflow opens one checked milestone PR and
-verifies the merge commit.
+Thomas starts each session. He selects the tool, the model and the effort.
+If a session cannot continue, it writes one comment on GitHub and tells Thomas.
 
-Legacy repositories use separate design and plan approvals. After
-review, Thomas tries the build and decides whether to keep it. Thomas
-integrates kept plans and authorizes one checked milestone PR from
-integration to main. Merge that PR with a merge commit.
+The section "Flow" in AGENTS.md has the full rules. `.claude/skills/tm-advisor/flow.md` has the same text for other repositories.
+A test compares the two texts.
 
-Each repo declares one remote integration branch. New setups use `dev`
-and existing repositories can continue to use `next`. Clean main is an
-entry point where the current instructions permit it. The owner runs
-[cutover and released plan cleanup](../operations/integration-branch-rollout.md)
-as separate decisions after release.
+## Skills
 
-[Repository rules](../../AGENTS.md) define this repository’s execution and
-review steps. [Installation and use](../../README.md) covers both hosts.
+- `tm-advisor` is the entry point of the old milestone flow. This repository does not use it.
+- `tm-inbox` examines GitHub issues only when Thomas tells it to do that.
+- `tm-repo-guard` examines the branch protection. After a confirmation, it can set the protection.
+- `tm-grill-me` asks questions to make a proposal clear.
+- `tm-security-audit` gives security guidance. It does an audit only when Thomas tells it to do that.
+
+## Old milestone flow
+
+The plugin contains the old milestone flow until #709 is merged. Other repositories use it until #708 moves them.
+The [setup guide](../../NEW-PROJECT-SETUP.md) and the [README](../../README.md) tell how to use it.

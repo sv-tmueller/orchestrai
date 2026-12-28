@@ -8,6 +8,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 // Files that obey docs/writing-guide.md. Add each file that a change writes again.
 const FILES = [
+  '.claude/skills/tm-advisor/flow.md',
+  '.github/ISSUE_TEMPLATE/plan.md',
+  '.github/pull_request_template.md',
+  'AGENTS.md',
+  'docs/architecture/operating-model.md',
   'docs/writing-guide.md',
 ]
 
