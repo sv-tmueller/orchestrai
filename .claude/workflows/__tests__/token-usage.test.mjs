@@ -122,20 +122,26 @@ describe('token-usage.mjs', () => {
     })
     assert.equal(r.status, 0, r.stderr)
     assert.equal(rows(r.stdout)[2][6], '$100.60')
-    assert.match(r.stdout, /token-prices\.json \(retrieved 2026-11-26\)/)
+    assert.match(r.stdout, /token-prices\.json \(retrieved 2026-12-28\)/)
   })
 
-  test('the shipped token-prices.json names its source and date and covers the four models', () => {
+  test('the shipped token-prices.json names its source and date and covers the six models', () => {
     const p = JSON.parse(readFileSync(join(__dir, '..', '..', 'tools', 'token-prices.json'), 'utf8'))
     assert.match(p.source, /^https:\/\/platform\.claude\.com\//)
     assert.match(p.retrieved, /^\d{4}-\d{2}-\d{2}$/)
-    for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']) {
+    for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']) {
       const m = p.models[id]
       assert.ok(m, id)
       for (const k of ['input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output']) {
         assert.equal(typeof m[k], 'number', `${id}.${k}`)
       }
     }
+    assert.deepEqual(p.models['claude-opus-5-6'], {
+      input: 4, cache_write_5m: 5, cache_write_1h: 8, cache_read: 0.2, output: 20, fast: { input: 8, output: 40 },
+    })
+    assert.deepEqual(p.models['claude-sonnet-5-6'], {
+      input: 2, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.1, output: 10,
+    })
     assert.equal(p.models['claude-sonnet-5-5'].cache_read, 0.1)
     assert.deepEqual(p.models['claude-opus-5-5'].fast, { input: 8, output: 40 })
   })
