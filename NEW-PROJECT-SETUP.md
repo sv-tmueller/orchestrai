@@ -27,6 +27,9 @@ After the merge, start a new session. Then start `tm-advisor` with the first ide
 
 ## Set the branch protection
 
+The guard is the branch protection on GitHub and nothing else.
+`tm-repo-guard` has two functions: Check reads the protection, and Apply writes it.
+
 In Claude Code, type `/orchestrai:tm-repo-guard`. In Codex, select `orchestrai:tm-repo-guard` from the `$` list.
 With no argument, it reads the protection of the repositories and changes nothing.
 
@@ -39,11 +42,13 @@ With no argument, it reads the protection of the repositories and changes nothin
 The command does these things:
 
 - It protects the default branch and keeps the required checks that exist.
+- If the repository has no rule, it uses the checks of the newest pull request as the required checks.
+- With a required check, the rule accepts only an up-to-date branch. GitHub refuses a merge if `main` has commits that the branch does not have.
+- It adds no required check and no up-to-date requirement to a rule that has no required checks.
 - It removes the old required check `orchestrai/review`.
-- It writes a mark on this computer. Do these steps on each computer that uses the guard.
 
 The guard has these limits:
 
-- The guard gives advice. An agent with the admin access of Thomas can do all that Thomas can do.
+- An agent with the admin access of Thomas can change the protection. The guard cannot stop that.
 - For some private repositories, GitHub does not give branch protection. Then the command stops and changes nothing.
 - Do not make a private repository public to get the protection.

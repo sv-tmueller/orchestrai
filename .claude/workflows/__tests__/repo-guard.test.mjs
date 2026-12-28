@@ -1,7 +1,6 @@
 /**
  * Tests for tm-repo-guard: the read-only check (issue #472, batch #470),
- * apply (issue #481), the statuses mode (issue #501) and the config dirs
- * part of Check (issue #502).
+ * and apply (issue #481).
  *
  * `repo-guard.mjs` ships with the plugin at
  * `.claude/skills/tm-repo-guard/repo-guard.mjs`. It reads the GitHub state of
@@ -15,7 +14,6 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { basename, dirname } from 'node:path'
 
 import {
   isReadOnly,
@@ -35,10 +33,6 @@ import {
   writeGuarded,
   writeArgs,
   runApply,
-  findConfigDirs,
-  collectConfigDirs,
-  renderConfigDirs,
-  main,
 } from '../../skills/tm-repo-guard/repo-guard.mjs'
 
 // ---------------------------------------------------------------------------
@@ -573,7 +567,7 @@ const PROTECTED = {
   prRequired: true,
   forcePushesOff: true,
   enforceAdmins: true,
-  strict: false,
+  strict: true,
   deletionsOff: true,
   noApprovalNeeded: true,
   carry: CARRY_FALSE,
@@ -598,7 +592,7 @@ const FIXTURES = {
   'force pushes on': baseFacts({ protection: { ...PROTECTED, forcePushesOff: false } }),
   'deletion on': baseFacts({ protection: { ...PROTECTED, deletionsOff: false } }),
   'not applied to admins': baseFacts({ protection: { ...PROTECTED, enforceAdmins: false } }),
-  'strict on': baseFacts({ protection: { ...PROTECTED, strict: true } }),
+  'strict off': baseFacts({ protection: { ...PROTECTED, strict: false } }),
   'observed check is not required': baseFacts({ ciChecks: ['Unit tests', 'lint'] }),
   blocked: baseFacts({ protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' } }),
   'copied fields set': baseFacts({
@@ -633,6 +627,7 @@ describe('planChanges', () => {
       'force pushes off',
       'deletion off',
       'applies to admins',
+      'up to date required',
       'required check: Unit tests',
     ])
   })
@@ -651,7 +646,7 @@ describe('planChanges', () => {
     const protection = classifyProtection({
       code: 0,
       stdout: JSON.stringify({
-        required_status_checks: { strict: false, contexts: ['Unit tests'] },
+        required_status_checks: { strict: true, contexts: ['Unit tests'] },
         required_pull_request_reviews: { required_approving_review_count: 0, require_code_owner_reviews: true },
         allow_force_pushes: { enabled: false },
         allow_deletions: { enabled: false },
@@ -673,10 +668,14 @@ describe('planChanges', () => {
     assert.deepEqual(planChanges(FIXTURES['not applied to admins']).changes, ['applies to admins'])
   })
 
-  test('strict on is turned off, and strict off or no protection lists nothing for it', () => {
-    assert.deepEqual(planChanges(FIXTURES['strict on']).changes, ['up to date off'])
+  test('strict off is turned on for a rule with required checks and for a new rule', () => {
+    assert.deepEqual(planChanges(FIXTURES['strict off']).changes, ['up to date required'])
     assert.deepEqual(planChanges(baseFacts()).changes, [])
-    assert.ok(!planChanges(baseFacts({ protection: { kind: 'none' } })).changes.some((c) => /up to date/.test(c)))
+    for (const ciChecks of [['Unit tests'], []]) {
+      const facts = baseFacts({ ciChecks, protection: { kind: 'none' } })
+      assert.ok(planChanges(facts).changes.includes('up to date required'))
+      assert.equal(buildWrites(TARGET, facts)[0].body.required_status_checks.strict, true)
+    }
   })
 
   test('observed jobs add no requirement to an existing rule', () => {
@@ -685,10 +684,15 @@ describe('planChanges', () => {
     assert.deepEqual(got.requiredChecks, ['Unit tests'])
   })
 
-  test('an existing rule with no required checks stays that way', () => {
-    const got = planChanges(baseFacts({ protection: { ...PROTECTED, requiredChecks: [] } }))
-    assert.deepEqual(got.changes, [])
-    assert.deepEqual(got.requiredChecks, [])
+  test('an existing rule with no required checks stays that way, with strict on or off', () => {
+    for (const strict of [true, false]) {
+      const protection = { ...PROTECTED, requiredChecks: [], strict }
+      const got = planChanges(baseFacts({ protection }))
+      assert.deepEqual(got.changes, [])
+      assert.deepEqual(got.requiredChecks, [])
+      const [put] = buildWrites(TARGET, baseFacts({ protection: { ...protection, enforceAdmins: false } }))
+      assert.deepEqual(put.body.required_status_checks, { strict, contexts: [] })
+    }
   })
 
   test('unavailable protection is blocked and yields no changes', () => {
@@ -724,7 +728,7 @@ describe('evaluate', () => {
 
   test('protection gaps show as missing', () => {
     assert.deepEqual(evaluate(FIXTURES['not applied to admins']).missing, ['applies to admins'])
-    assert.deepEqual(evaluate(FIXTURES['strict on']).missing, ['up to date off'])
+    assert.deepEqual(evaluate(FIXTURES['strict off']).missing, ['up to date required'])
     assert.deepEqual(evaluate(FIXTURES['deletion on']).missing, ['deletion off'])
     assert.deepEqual(evaluate(FIXTURES['approving count above 0']).missing, ['no approving review required'])
   })
@@ -774,7 +778,7 @@ describe('collect', () => {
     // A tidy public repo, fully set up.
     'api repos/octo/widget-api': json({ private: false, allow_auto_merge: true, allow_squash_merge: true, default_branch: 'main' }),
     'api repos/octo/widget-api/branches/main/protection': json({
-      required_status_checks: { strict: false, contexts: ['Unit tests'] },
+      required_status_checks: { strict: true, contexts: ['Unit tests'] },
       required_pull_request_reviews: { required_approving_review_count: 0 },
       allow_deletions: { enabled: false },
       allow_force_pushes: { enabled: false },
@@ -818,23 +822,6 @@ describe('collect', () => {
     `api repos/octo/${name}/git/trees/main?recursive=1`,
     `api --paginate --slurp repos/octo/${name}/labels?per_page=100`,
   ]
-
-  test('Check reports the machine mark separately from protection', () => {
-    let reads = 0
-    const state = { stateDir: '/state', local: { read(path) {
-      assert.equal(path, '/state/local-repos.json')
-      reads++
-      return '{"repos":["OCTO/widget-api","octo/blank-repo"]}'
-    } } }
-    const report = render(collect(recordingRunner().run, state))
-    assert.equal(reads, 1)
-    assert.match(report, /octo\/widget-api: set up\n  machine mark: present/)
-    assert.match(report, /blank-repo: not set up\n  machine mark: present[^]*?protection: none/)
-    assert.match(report, /private-notes: blocked\n  machine mark: missing/)
-    assert.doesNotMatch(report, /pipeline labels|auto merge|squash merge|needs CI first/)
-    const unmarked = render(collect(recordingRunner().run))
-    assert.match(unmarked, /widget-api: not set up\n  machine mark: missing[^]*?protection: present/)
-  })
 
   function recordingRunner(table = responses) {
     const calls = []
@@ -909,7 +896,7 @@ describe('collect', () => {
     assert.deepEqual(
       result.entries.map((e) => [e.repo, e.result.state]),
       [
-        ['octo/widget-api', 'not set up'],
+        ['octo/widget-api', 'set up'],
         ['octo/private-notes', 'blocked'],
         ['octo/blank-repo', 'not set up'],
       ]
@@ -921,7 +908,7 @@ describe('collect', () => {
     assert.deepEqual(widget.facts.ciChecks, ['Unit tests'])
     assert.deepEqual(widget.facts.prCheckNames, ['Unit tests', 'Version bump guard'])
     assert.deepEqual(widget.result.missing, [])
-    assert.equal(widget.result.state, 'not set up')
+    assert.equal(widget.result.state, 'set up')
   })
 
   describe('local requirements stay independent of observed PR history', () => {
@@ -965,7 +952,7 @@ describe('collect', () => {
         const widget = widgetWith([setup('MERGED', [check('tests')])])
         assert.deepEqual(widget.facts.ciChecks, [])
         assert.deepEqual(widget.result.missing, [])
-        assert.equal(widget.result.state, 'not set up')
+        assert.equal(widget.result.state, 'set up')
       })
 
       test('a merged CI PR is not counted when the tree is truncated, even with ci.yml listed', () => {
@@ -1031,7 +1018,7 @@ describe('collect', () => {
     }
     const result = collect(recordingRunner(table).run)
     const widget = result.entries.find((e) => e.repo === 'octo/widget-api')
-    assert.match(render(result), /widget-api: could not read:[^\n]*Server Error\n  machine mark: missing/)
+    assert.match(render(result), /widget-api: could not read:[^\n]*Server Error/)
     assert.match(widget.error, /Server Error/)
     assert.equal(widget.result, undefined)
     assert.equal(result.entries.length, 3)
@@ -1112,51 +1099,19 @@ describe('render', () => {
     assert.match(text, /test files: at least 7/)
   })
 
-  test('prints protection and required checks for a set-up repo', () => {
-    const text = render({ login: 'o', entries: [entry('o/a', setUp)] })
-    assert.match(text, /^ {2}protection: present$/m)
-    assert.match(text, /^ {2}required checks: Unit tests$/m)
-  })
-
-  test('lists every required check, including one that never runs on PRs', () => {
-    const protection = { kind: 'present', requiredChecks: ['Unit tests', 'stale-check'], prRequired: true, forcePushesOff: true, enforceAdmins: true, strict: false }
-    const text = render({ login: 'o', entries: [entry('o/a', setUp, { protection })] })
-    assert.match(text, /^ {2}required checks: Unit tests, stale-check$/m)
-  })
-
-  test('says none for required checks when protection has none', () => {
-    const protection = { kind: 'present', requiredChecks: [], prRequired: true, forcePushesOff: true }
-    const text = render({ login: 'o', entries: [entry('o/a', setUp, { protection })] })
-    assert.match(text, /^ {2}protection: present$/m)
-    assert.match(text, /^ {2}required checks: none$/m)
-  })
-
-  test('prints missing protection and empty required checks', () => {
-    const text = render({
-      login: 'o',
-      entries: [
-        entry('o/a', { state: 'not set up', missing: ['branch protection'], layers: ['base'] }, {
-          protection: { kind: 'none' },
-        }),
-      ],
-    })
-    assert.match(text, /^ {2}protection: none$/m)
-    assert.match(text, /^ {2}required checks: none$/m)
-  })
-
-  test('prints protection as not available on the current plan', () => {
-    const text = render({
-      login: 'o',
-      entries: [
-        entry(
-          'o/a',
-          { state: 'blocked', reason: 'branch protection is not available on the current plan', missing: [], layers: ['base'] },
-          { protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' } }
-        ),
-      ],
-    })
-    assert.match(text, /^ {2}protection: not available on the current plan$/m)
-    assert.match(text, /^ {2}required checks: none$/m)
+  describe('the four protection states', () => {
+    const rule = { kind: 'present', prRequired: true, forcePushesOff: true, enforceAdmins: true, strict: true }
+    for (const [name, protection, line, checks] of [
+      ['a rule with required checks', { ...rule, requiredChecks: ['Unit tests', 'stale-check'] }, 'rule with required checks', 'Unit tests, stale-check'],
+      ['a rule with no required checks', { ...rule, requiredChecks: [] }, 'rule with no required checks', 'none'],
+      ['no rule', { kind: 'none' }, 'no rule', 'none'],
+      ['protection not available', { kind: 'unavailable', message: 'Upgrade to GitHub Pro' }, 'not available on the current plan', 'none'],
+    ]) {
+      test(`prints ${name}`, () => {
+        const text = render({ login: 'o', entries: [entry('o/a', setUp, { protection })] })
+        assert.deepEqual(text.match(/^ {2}(protection|required checks): .*$/gm), [`  protection: ${line}`, `  required checks: ${checks}`])
+      })
+    }
   })
 
   test('prints applies to admins and up to date required', () => {
@@ -1213,7 +1168,7 @@ const noProtection = baseFacts({ protection: { kind: 'none' } })
 // ---------------------------------------------------------------------------
 describe('buildWrites', () => {
   const putBody = (over = {}) => ({
-    required_status_checks: { strict: false, contexts: ['Unit tests'] },
+    required_status_checks: { strict: true, contexts: ['Unit tests'] },
     enforce_admins: true,
     required_pull_request_reviews: {
       required_approving_review_count: 0,
@@ -1337,6 +1292,12 @@ describe('isAllowedWrite', () => {
     assert.equal(isAllowedWrite(putArgs, put.body, TARGET), true)
   })
 
+  test('accepts a rule with no required checks, with strict on or off', () => {
+    for (const strict of [true, false]) {
+      assert.equal(isAllowedWrite(putArgs, okPut({ required_status_checks: { strict, contexts: [] } }), TARGET), true)
+    }
+  })
+
   test('encodes the branch the same way the path builder does', () => {
     const target = { repo: 'octo/widget', branch: 'release/1' }
     const args = ['api', '-X', 'PUT', 'repos/octo/widget/branches/release%2F1/protection', '--input', '-']
@@ -1405,10 +1366,13 @@ describe('isAllowedWrite', () => {
     ['last-push approval', okPut({ required_pull_request_reviews: { ...put.body.required_pull_request_reviews, require_last_push_approval: true } })],
     ['an extra review key', okPut({ required_pull_request_reviews: { ...put.body.required_pull_request_reviews, bypass_pull_request_allowances: {} } })],
     ['no review block', okPut({ required_pull_request_reviews: null })],
-    ['strict on', okPut({ required_status_checks: { strict: true, contexts: [] } })],
-    ['checks next to contexts', okPut({ required_status_checks: { strict: false, contexts: [], checks: [] } })],
-    ['an empty context name', okPut({ required_status_checks: { strict: false, contexts: [''] } })],
-    ['contexts not an array', okPut({ required_status_checks: { strict: false, contexts: 'Unit tests' } })],
+    ['strict off and a required check', okPut({ required_status_checks: { strict: false, contexts: ['Unit tests'] } })],
+    ['strict off and a required check of one app', okPut({ required_status_checks: { strict: false, checks: [{ context: 'Unit tests', app_id: 7 }] } })],
+    ['a strict value that is not a boolean', okPut({ required_status_checks: { strict: 'true', contexts: ['Unit tests'] } })],
+    ['checks next to contexts', okPut({ required_status_checks: { strict: true, contexts: [], checks: [{ context: 'Unit tests', app_id: 7 }] } })],
+    ['an empty list of checks', okPut({ required_status_checks: { strict: true, checks: [] } })],
+    ['an empty context name', okPut({ required_status_checks: { strict: true, contexts: [''] } })],
+    ['contexts not an array', okPut({ required_status_checks: { strict: true, contexts: 'Unit tests' } })],
     ['a null status block', okPut({ required_status_checks: null })],
     ['a copied value that is not a boolean', okPut({ lock_branch: 'false' })],
     ['a non-boolean dismiss_stale_reviews', okPut({ required_pull_request_reviews: { ...put.body.required_pull_request_reviews, dismiss_stale_reviews: 'true' } })],
@@ -1500,12 +1464,15 @@ describe('runApply', () => {
         state.writes.push({ method: 'PUT', path: protPath, body: JSON.parse(input) })
         if (state.failPut) return state.failPut
         const b = JSON.parse(input)
+        const rsc = b.required_status_checks
+        // GitHub answers 422 when the body has both forms of the check list.
+        if (rsc.contexts && rsc.checks) return fail(422, 'Invalid request.')
         const on = (v) => ({ enabled: v })
         state.protection = {
           required_status_checks: {
-            strict: b.required_status_checks.strict,
-            contexts: b.required_status_checks.contexts,
-            checks: b.required_status_checks.checks ?? b.required_status_checks.contexts.map((context) => ({ context, app_id: null })),
+            strict: rsc.strict,
+            contexts: rsc.contexts ?? rsc.checks.map((c) => c.context),
+            checks: rsc.checks ?? rsc.contexts.map((context) => ({ context, app_id: null })),
           },
           enforce_admins: on(b.enforce_admins),
           required_pull_request_reviews: { ...b.required_pull_request_reviews },
@@ -1527,7 +1494,7 @@ describe('runApply', () => {
   const tokenOf = (text) => text.match(/^confirm token: ([0-9a-f]{12})$/m)?.[1]
   // A fully set up repo, as the fake reports it.
   const SET_UP_PROTECTION = {
-    required_status_checks: { strict: false, contexts: ['Unit tests'], checks: [{ context: 'Unit tests', app_id: null }] },
+    required_status_checks: { strict: true, contexts: ['Unit tests'], checks: [{ context: 'Unit tests', app_id: null }] },
     enforce_admins: { enabled: true },
     required_pull_request_reviews: { required_approving_review_count: 0 },
     allow_force_pushes: { enabled: false },
@@ -1537,41 +1504,69 @@ describe('runApply', () => {
   // Fully set up when the six labels exist: the review check is required with them.
   const REVIEWED_PROTECTION = {
     ...SET_UP_PROTECTION,
-    required_status_checks: { strict: false, contexts: ['Unit tests', 'orchestrai/review'] },
+    required_status_checks: { strict: true, contexts: ['Unit tests', 'orchestrai/review'] },
   }
 
-  describe('local Apply', () => {
+  describe('Apply', () => {
     function fixture(over = {}) {
-      const fake = makeFake({ protection: SET_UP_PROTECTION, ...over })
-      const disk = { raw: '{"repos":["other/keep"]}' }
-      const state = { stateDir: '/state', local: {
-        read: () => disk.raw,
-        write: (path, content) => { disk.raw = content },
-      } }
-      const invoke = (...args) => runApply(fake.run, ['widget', ...args], state)
-      return { fake, disk, state, invoke }
+      const fake = makeFake({ protection: REVIEWED_PROTECTION, ...over })
+      const invoke = (...args) => runApply(fake.run, ['widget', ...args])
+      return { fake, invoke }
     }
 
-    test('both spellings preview the same local setup without writing', () => {
-      for (const protection of [SET_UP_PROTECTION, null, REVIEWED_PROTECTION]) {
-        const { invoke, disk, fake } = fixture({ protection })
-        assert.deepEqual(invoke(), invoke('--local'))
+    test('a preview gives a token and writes nothing', () => {
+      for (const protection of [null, REVIEWED_PROTECTION]) {
+        const { invoke, fake } = fixture({ protection })
         assert.ok(tokenOf(invoke().text))
-        assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
+        assert.doesNotMatch(invoke().text, /machine|mark/)
         assert.deepEqual(fake.state.writes, [])
       }
     })
 
     test('retired options are usage errors before any read or write', () => {
-      for (const local of [[], ['--local']]) {
-        for (const options of [['--test', 'test'], ['--install', 'install'], ['--install', 'install', '--test', 'test']]) {
-          const { invoke, fake } = fixture()
-          const result = invoke(...local, ...options)
-          assert.equal(result.code, 2)
-          assert.doesNotMatch(result.text, /confirm token|gh api/)
-          assert.deepEqual(fake.state.calls, [])
-        }
+      for (const options of [['--local'], ['--test', 'test'], ['--install', 'install'], ['--install', 'install', '--test', 'test']]) {
+        const { invoke, fake } = fixture()
+        const result = invoke(...options)
+        assert.equal(result.code, 2)
+        assert.match(result.text, /usage/)
+        assert.doesNotMatch(result.text, /confirm token|gh api|\[--local\]/)
+        assert.deepEqual(fake.state.calls, [])
       }
+    })
+
+    test('one confirmed token makes one PUT and shows the result', () => {
+      const { invoke, fake } = fixture()
+      const token = tokenOf(invoke().text)
+      assert.equal(invoke('--confirm', 'bad').code, 2)
+      assert.deepEqual(fake.state.writes, [])
+      const result = invoke('--confirm', token)
+      assert.equal(result.code, 0, result.text)
+      assert.match(result.text, /octo\/widget: set up/)
+      assert.deepEqual(fake.state.writes.map((op) => op.method), ['PUT'])
+      assert.match(invoke().text, /nothing to change/)
+      assert.equal(invoke('--confirm', token).code, 2)
+      assert.equal(fake.state.writes.length, 1)
+    })
+
+    test('turns on the up-to-date requirement of an existing rule', () => {
+      const required_status_checks = { ...SET_UP_PROTECTION.required_status_checks, strict: false }
+      const { invoke, fake } = fixture({ protection: { ...SET_UP_PROTECTION, required_status_checks } })
+      const preview = invoke()
+      assert.match(preview.text, /changes:\n  up to date required\n/)
+      assert.equal(invoke('--confirm', tokenOf(preview.text)).code, 0)
+      assert.equal(fake.state.writes[0].body.required_status_checks.strict, true)
+      assert.match(invoke().text, /nothing to change/)
+    })
+
+    test('a reread with the up-to-date requirement off cannot report success', () => {
+      const { invoke, fake } = fixture()
+      const token = tokenOf(invoke().text)
+      const run = (args, input) => {
+        const response = fake.run(args, input)
+        if (input) fake.state.protection.required_status_checks.strict = false
+        return response
+      }
+      assert.equal(runApply(run, ['widget', '--confirm', token]).code, 1)
     })
 
     test('keeps required apps, including multiple providers for one check', () => {
@@ -1579,25 +1574,16 @@ describe('runApply', () => {
       const protection = { ...SET_UP_PROTECTION, required_status_checks: {
         strict: false, contexts: ['lint', 'test', 'orchestrai/review'], checks,
       } }
-      const { invoke, fake, disk } = fixture({ protection })
+      const { invoke, fake } = fixture({ protection })
       const token = tokenOf(invoke().text)
       assert.ok(token)
       checks[0].app_id = 9
       assert.equal(invoke('--confirm', token).code, 2)
       assert.deepEqual(fake.state.writes, [])
-      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
       assert.equal(invoke('--confirm', tokenOf(invoke().text)).code, 0)
       assert.deepEqual(fake.state.writes[0].body.required_status_checks, {
-        strict: false, contexts: [], checks: [checks[0], checks[1], { context: 'test', app_id: -1 }],
+        strict: true, checks: [checks[0], checks[1], { context: 'test', app_id: -1 }],
       })
-    })
-
-    test('a change to mark-only preview checks invalidates confirmation', () => {
-      const { invoke, fake, disk } = fixture({ protection: structuredClone(SET_UP_PROTECTION) })
-      const token = tokenOf(invoke().text)
-      fake.state.protection.required_status_checks.contexts.push('lint')
-      assert.equal(invoke('--confirm', token).code, 2)
-      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
     })
 
     test('unknown archive state or a missing default branch cannot authorize setup', () => {
@@ -1607,17 +1593,17 @@ describe('runApply', () => {
     })
 
     test('a reread missing required CI cannot report success', () => {
-      const { invoke, fake, state } = fixture({ protection: REVIEWED_PROTECTION })
+      const { invoke, fake } = fixture()
       const token = tokenOf(invoke().text)
       const run = (args, input) => {
         const response = fake.run(args, input)
         if (input) fake.state.protection.required_status_checks = null
         return response
       }
-      assert.equal(runApply(run, ['widget', '--confirm', token], state).code, 1)
+      assert.equal(runApply(run, ['widget', '--confirm', token]).code, 1)
     })
 
-    test('incomplete protection cannot authorize a local mark or replacement PUT', () => {
+    test('incomplete protection cannot authorize a replacement PUT', () => {
       for (const change of [
         { required_status_checks: { strict: false, checks: [{ context: 'lint', app_id: '7' }] } },
         { required_status_checks: undefined },
@@ -1629,68 +1615,21 @@ describe('runApply', () => {
         { required_status_checks: { strict: false } },
         { required_status_checks: { strict: false, contexts: 'lint' } },
       ]) {
-        const { invoke } = fixture({ protection: { ...SET_UP_PROTECTION, ...change } })
-        const preview = invoke('--local')
+        const { invoke } = fixture({ protection: { ...REVIEWED_PROTECTION, ...change } })
+        const preview = invoke()
         assert.notEqual(preview.code, 0, preview.text)
         assert.doesNotMatch(preview.text, /confirm token/)
       }
     })
 
-    test('mark alone requires a fresh yes, keeps other names and rereads the result', () => {
-      const { fake, disk, invoke } = fixture()
-      const preview = invoke('--local')
-      assert.match(preview.text, /mark .*machine/i)
-      const token = tokenOf(preview.text)
-      assert.ok(token)
-      assert.equal(invoke('--local', '--confirm', 'bad').code, 2)
-      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
-      const result = invoke('--local', '--confirm', token)
-      assert.equal(result.code, 0, result.text)
-      assert.match(result.text, /set up\n  machine mark: present/)
-      assert.deepEqual(JSON.parse(disk.raw).repos, ['octo/widget', 'other/keep'])
-      assert.equal(invoke('--local', '--confirm', token).code, 2)
-      assert.match(invoke().text, /nothing to change/)
-      assert.deepEqual(fake.state.writes, [])
-    })
-
-    test('refuses orgs, CI flags and damaged state without a write', () => {
-      const org = fixture({ repo: { owner: { type: 'Organization' } } })
-      assert.equal(org.invoke('--local').code, 2)
-      assert.deepEqual(JSON.parse(org.disk.raw).repos, ['other/keep'])
-      const { invoke, disk, fake } = fixture()
-      for (const flags of [['--local'], []]) {
-        if (!flags.length) disk.raw = '{"repos":["octo/widget"]}'
-        assert.equal(invoke(...flags, '--install', 'npm ci', '--test', 'npm test').code, 2)
-      }
-      for (const raw of ['{', '{"repos":["../bad","other/keep"]}']) {
-        disk.raw = raw
-        assert.notEqual(invoke('--local').code, 0)
-        assert.equal(disk.raw, raw)
-      }
-      assert.deepEqual(fake.state.writes, [])
-    })
-
-    test('stops on mark failure and retries a failed protection PUT with plain Apply', () => {
-      const { fake, state, disk, invoke } = fixture({ protection: REVIEWED_PROTECTION, failPut: fail(500, 'failed') })
-      const token = tokenOf(invoke('--local').text)
-      assert.ok(token)
-      const write = state.local.write
-      state.local.write = () => { throw new Error('disk full') }
-      assert.equal(invoke('--local', '--confirm', token).code, 1)
-      assert.deepEqual(JSON.parse(disk.raw).repos, ['other/keep'])
-      assert.deepEqual(fake.state.writes, [])
-      state.local.write = write
-      const failed = invoke('--local', '--confirm', token)
+    test('a failed PUT exits 1, and a new preview can retry it', () => {
+      const { fake, invoke } = fixture({ failPut: fail(500, 'failed') })
+      const failed = invoke('--confirm', tokenOf(invoke().text))
       assert.equal(failed.code, 1)
-      assert.match(failed.text, /mark remains/)
+      assert.match(failed.text, /write failed/)
       fake.state.failPut = null
-      assert.equal(invoke('--confirm', token).code, 2)
-      assert.deepEqual(invoke(), invoke('--local'))
-      const retry = tokenOf(invoke().text)
-      assert.ok(retry)
-      assert.equal(invoke('--confirm', retry).code, 0)
-      assert.deepEqual(fake.state.writes.map(op => op.method), ['PUT', 'PUT'])
-      assert.match(invoke().text, /nothing to change/)
+      assert.equal(invoke('--confirm', tokenOf(invoke().text)).code, 0)
+      assert.deepEqual(fake.state.writes.map((op) => op.method), ['PUT', 'PUT'])
     })
   })
 
@@ -1698,7 +1637,7 @@ describe('runApply', () => {
     const refused = (name, make, argv, pattern) => {
       test(`refuses ${name} and writes nothing`, () => {
         const fake = make()
-        const { code, text } = runApply(fake.run, argv, {local: {read: () => null}, stateDir: '/state'})
+        const { code, text } = runApply(fake.run, argv)
         assert.equal(code, 2)
         assert.match(text, pattern)
         assert.deepEqual(fake.state.writes, [])
@@ -1740,7 +1679,7 @@ describe('runApply', () => {
 
       test('a PUT in the plan is refused in plan mode: no token, nothing written', () => {
         const fake = makeFake({ protection: incomplete, repo: { allow_auto_merge: true, allow_squash_merge: true } })
-        const { code, text } = runApply(fake.run, ['widget'], {local: {read: () => null}, stateDir: '/state'})
+        const { code, text } = runApply(fake.run, ['widget'])
         assert.equal(code, 2)
         assert.match(text, /requires signed commits/)
         assert.equal(tokenOf(text), undefined)
@@ -1751,7 +1690,7 @@ describe('runApply', () => {
 
       test('a PUT in the plan is refused with any --confirm token, and nothing is written', () => {
         const fake = makeFake({ protection: incomplete, repo: { allow_auto_merge: true, allow_squash_merge: true } })
-        const { code, text } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'], {local: {read: () => null}, stateDir: '/state'})
+        const { code, text } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'])
         assert.equal(code, 2)
         assert.match(text, /requires signed commits/)
         assert.deepEqual(fake.state.writes, [])
@@ -1779,7 +1718,7 @@ describe('runApply', () => {
 
     test('a read error exits 1 and writes nothing', () => {
       const fake = makeFake({ protectionError: fail(500, 'Server Error') })
-      const { code, text } = runApply(fake.run, ['widget'], {local: {read: () => null}, stateDir: '/state'})
+      const { code, text } = runApply(fake.run, ['widget'])
       assert.equal(code, 1)
       assert.match(text, /Server Error/)
       assert.deepEqual(fake.state.writes, [])
@@ -1787,837 +1726,9 @@ describe('runApply', () => {
 
     test('a refusal with --confirm still writes nothing', () => {
       const fake = makeFake({ repo: { archived: true } })
-      const { code } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'], {local: {read: () => null}, stateDir: '/state'})
+      const { code } = runApply(fake.run, ['widget', '--confirm', 'abcdefabcdef'])
       assert.equal(code, 2)
       assert.deepEqual(fake.state.writes, [])
-    })
-  })
-})
-
-// ---------------------------------------------------------------------------
-// Config dirs (Check, issue #502)
-// ---------------------------------------------------------------------------
-// Every test runs on a fake in-memory `local` under a made-up home. None of
-// them touches the real home folder, spawns gh or calls main.
-describe('config dirs', () => {
-  const HOME = '/home/tester'
-  const PLUGIN = 'orchestrai@orchestrai'
-  const REPO = 'acme/agent-kit'
-  const NEWEST = 'a'.repeat(40)
-  const OLDER = '1a2b3c4' + 'd'.repeat(33)
-
-  // Files are a path -> text map; every ancestor of a file or listed dir is a dir.
-  function fakeLocal({ files = {}, dirs = [], envDir = null, listError = null, readErrors = {} } = {}) {
-    const dirSet = new Set()
-    const addWithParents = (p) => {
-      for (let d = p; d !== '/' && !dirSet.has(d); d = dirname(d)) dirSet.add(d)
-    }
-    dirs.forEach(addWithParents)
-    Object.keys(files).forEach((f) => addWithParents(dirname(f)))
-    return {
-      home: HOME,
-      envDir,
-      names(path) {
-        if (listError !== null && path === HOME) throw new Error(listError)
-        const all = [...dirSet, ...Object.keys(files)]
-        return all.filter((p) => dirname(p) === path).map((p) => basename(p))
-      },
-      isDir: (path) => dirSet.has(path),
-      read(path) {
-        if (path in readErrors) throw new Error(readErrors[path])
-        return files[path] ?? null
-      },
-    }
-  }
-
-  const dirOf = (name) => `${HOME}/${name}`
-  const marker = (dir) => `${dir}/projects`
-  const installedPath = (dir) => `${dir}/plugins/installed_plugins.json`
-  const marketsPath = (dir) => `${dir}/plugins/known_marketplaces.json`
-  const settingsPath = (dir) => `${dir}/settings.json`
-  const OFF = 'bypass default off (no settings.json)'
-  const NOTE =
-    "note: only each dir's settings.json is read; a launch flag, alias, --settings or managed settings can still start a session in bypass, and Check gives no warning for those"
-  const userEntry = (sha) => ({ scope: 'user', installPath: '/made/up', version: 'x', gitCommitSha: sha })
-  const installedJson = (entries) => JSON.stringify({ version: 2, plugins: { [PLUGIN]: entries } })
-  const marketsJson = (extra = {}, source = { source: 'github', repo: REPO }) =>
-    JSON.stringify({ orchestrai: { source, ...extra } })
-
-  // One config dir: its marker plus the plugin files and settings.json that are given.
-  const configDir = (name, { installed, markets, settings } = {}) => {
-    const dir = dirOf(name)
-    return {
-      dirs: [marker(dir)],
-      files: {
-        ...(installed === undefined ? {} : { [installedPath(dir)]: installed }),
-        ...(markets === undefined ? {} : { [marketsPath(dir)]: markets }),
-        ...(settings === undefined ? {} : { [settingsPath(dir)]: settings }),
-      },
-    }
-  }
-  const merge = (...parts) => ({
-    dirs: parts.flatMap((p) => p.dirs ?? []),
-    files: Object.assign({}, ...parts.map((p) => p.files ?? {})),
-  })
-
-  const ok = (stdout) => ({ code: 0, stdout: JSON.stringify(stdout), stderr: '' })
-  const notFound = { code: 1, stdout: JSON.stringify({ message: 'Not Found', status: '404' }), stderr: 'gh: Not Found (HTTP 404)' }
-  const runner = (calls, answer = ok({ sha: NEWEST })) => (args) => {
-    calls.push(args)
-    return answer
-  }
-
-  const lineOf = (text, display) => text.split('\n').find((l) => l.startsWith(`${display}:`))
-
-  describe('findConfigDirs', () => {
-    test('keeps ~/.claude and ~/.claude-<x> dirs that have a projects folder, sorted by path', () => {
-      const local = fakeLocal({ dirs: [marker(dirOf('.claude-zeta')), marker(dirOf('.claude')), marker(dirOf('.claude-alpha'))] })
-      const found = findConfigDirs(local)
-      assert.deepEqual(found.dirs.map((d) => d.path), [dirOf('.claude'), dirOf('.claude-alpha'), dirOf('.claude-zeta')])
-      assert.equal(found.error, null)
-    })
-
-    test('skips a dir with no projects folder, a .claudex dir, a .claude.json file and other dot dirs', () => {
-      const local = fakeLocal({
-        dirs: [marker(dirOf('.claude-alpha')), dirOf('.claude-noprojects'), marker(dirOf('.claudex')), marker(dirOf('.config'))],
-        files: { [dirOf('.claude.json')]: '{}', [dirOf('.claude-file')]: 'x' },
-      })
-      assert.deepEqual(findConfigDirs(local).dirs.map((d) => d.path), [dirOf('.claude-alpha')])
-    })
-
-    test('counts the CLAUDE_CONFIG_DIR dir even outside home and with no projects folder', () => {
-      const local = fakeLocal({ dirs: [marker(dirOf('.claude-alpha')), '/srv/elsewhere'], envDir: '/srv/elsewhere' })
-      const found = findConfigDirs(local)
-      assert.deepEqual(found.dirs.map((d) => [d.path, d.fromEnv]), [
-        [dirOf('.claude-alpha'), false],
-        ['/srv/elsewhere', true],
-      ])
-    })
-
-    test('lists a dir once when CLAUDE_CONFIG_DIR names a home dir, with or without a trailing slash', () => {
-      for (const envDir of [dirOf('.claude-alpha'), `${dirOf('.claude-alpha')}/`]) {
-        const local = fakeLocal({ dirs: [marker(dirOf('.claude-alpha'))], envDir })
-        assert.deepEqual(findConfigDirs(local).dirs.map((d) => d.path), [dirOf('.claude-alpha')])
-      }
-    })
-
-    test('a failure listing home sets error, does not throw, and still returns the env dir', () => {
-      const local = fakeLocal({ dirs: ['/srv/elsewhere'], envDir: '/srv/elsewhere', listError: 'EACCES: denied' })
-      const found = findConfigDirs(local)
-      assert.equal(found.error, 'EACCES: denied')
-      assert.deepEqual(found.dirs.map((d) => d.path), ['/srv/elsewhere'])
-    })
-  })
-
-  describe('collectConfigDirs and renderConfigDirs', () => {
-    const report = (local, calls = [], answer) => {
-      const result = collectConfigDirs(runner(calls, answer), local)
-      return { result, text: renderConfigDirs(result) }
-    }
-
-    test('prints the summary, one line per dir with the four facts in fixed order, and the note once', () => {
-      const parts = merge(
-        configDir('.claude'),
-        configDir('.claude-alpha', { installed: installedJson([userEntry(NEWEST)]), markets: marketsJson({ autoUpdate: true }) }),
-        configDir('.claude-beta', { installed: installedJson([userEntry(OLDER)]), markets: marketsJson() }),
-        configDir('.claude-delta', { installed: installedJson([{ scope: 'user' }]), markets: marketsJson({ autoUpdate: false }) }),
-        configDir('.claude-gamma', { installed: installedJson([userEntry(NEWEST)]), markets: '{ not json' })
-      )
-      const { result, text } = report(fakeLocal(parts))
-      const lines = text.split('\n')
-      assert.equal(lines[0], 'config dirs: 5 (3 with the plugin, 1 auto update on, 1 at the newest commit, 1 could not read)')
-      assert.equal(lines[1], `~/.claude: plugin not installed, auto update not recorded, ${OFF}, no installed copy`)
-      assert.equal(lines[2], `~/.claude-alpha: plugin installed, auto update on, ${OFF}, at the newest commit`)
-      assert.equal(
-        lines[3],
-        `~/.claude-beta: plugin installed, auto update not recorded, ${OFF}, not at the newest commit (installed 1a2b3c4, newest aaaaaaa)`
-      )
-      assert.equal(lines[4], `~/.claude-delta: plugin installed, auto update off, ${OFF}, commit not recorded`)
-      assert.match(lines[5], /^~\/\.claude-gamma: could not read: known_marketplaces\.json: /)
-      assert.equal(lines[6], NOTE)
-      assert.equal(lines.length, 8)
-      assert.equal(lines[7], '')
-      assert.equal(result.failed, true)
-    })
-
-    test('a tidy report is not failed', () => {
-      const parts = configDir('.claude-alpha', { installed: installedJson([userEntry(NEWEST)]), markets: marketsJson({ autoUpdate: true }) })
-      assert.equal(report(fakeLocal(parts)).result.failed, false)
-    })
-
-    test('with no config dir it prints a zero summary and is not failed', () => {
-      const { result, text } = report(fakeLocal())
-      assert.equal(text, 'config dirs: 0 (0 with the plugin, 0 auto update on, 0 at the newest commit, 0 could not read)\n')
-      assert.equal(result.failed, false)
-    })
-
-    test('shows a path outside home in full', () => {
-      const local = fakeLocal({ dirs: ['/srv/elsewhere'], envDir: '/srv/elsewhere' })
-      assert.match(report(local).text, /^\/srv\/elsewhere: plugin not installed, auto update not recorded, bypass default off \(no settings\.json\), no installed copy$/m)
-    })
-
-    test('when home cannot be listed it prints one line saying so and marks failed', () => {
-      const { result, text } = report(fakeLocal({ listError: 'EACCES: denied' }))
-      assert.equal(text, 'config dirs: could not list the home folder: EACCES: denied\n')
-      assert.equal(result.failed, true)
-    })
-
-    test('when home cannot be listed the env dir is still reported after that line', () => {
-      const local = fakeLocal({ dirs: ['/srv/elsewhere'], envDir: '/srv/elsewhere', listError: 'EACCES: denied' })
-      const lines = report(local).text.split('\n')
-      assert.equal(lines[0], 'config dirs: could not list the home folder: EACCES: denied')
-      assert.match(lines[1], /^\/srv\/elsewhere: plugin not installed/)
-    })
-
-    describe('auto update', () => {
-      const cases = [
-        ['on when autoUpdate is true', marketsJson({ autoUpdate: true }), 'auto update on'],
-        ['off when autoUpdate is false', marketsJson({ autoUpdate: false }), 'auto update off'],
-        ['not recorded when the field is missing', marketsJson(), 'auto update not recorded'],
-        ['not recorded when the value is not a boolean', marketsJson({ autoUpdate: 'true' }), 'auto update not recorded'],
-        ['not recorded when the marketplace entry is missing', JSON.stringify({ other: { autoUpdate: true } }), 'auto update not recorded'],
-        ['not recorded when the marketplaces file is missing', undefined, 'auto update not recorded'],
-      ]
-      for (const [name, markets, expected] of cases) {
-        test(name, () => {
-          const parts = configDir('.claude-alpha', { installed: installedJson([userEntry(NEWEST)]), markets })
-          assert.ok(lineOf(report(fakeLocal(parts)).text, '~/.claude-alpha').includes(`, ${expected},`))
-        })
-      }
-    })
-
-    describe('plugin installed', () => {
-      const cases = [
-        ['a user entry counts as installed', installedJson([userEntry(NEWEST)]), 'plugin installed'],
-        ['a user entry among project entries counts as installed', installedJson([{ scope: 'project', projectPath: '/p' }, userEntry(NEWEST)]), 'plugin installed'],
-        ['a project-only entry does not count', installedJson([{ scope: 'project', projectPath: '/p', gitCommitSha: NEWEST }]), 'plugin not installed'],
-        ['a missing plugin key does not count', JSON.stringify({ version: 2, plugins: { 'other@other': [userEntry(NEWEST)] } }), 'plugin not installed'],
-        ['a missing installed_plugins.json does not count', undefined, 'plugin not installed'],
-      ]
-      for (const [name, installed, expected] of cases) {
-        test(name, () => {
-          const parts = configDir('.claude-alpha', { installed, markets: marketsJson() })
-          assert.ok(lineOf(report(fakeLocal(parts)).text, '~/.claude-alpha').startsWith(`~/.claude-alpha: ${expected},`))
-        })
-      }
-
-      test('a missing installed_plugins.json and no marketplaces file is not a failure', () => {
-        const { result, text } = report(fakeLocal(configDir('.claude-alpha')))
-        assert.ok(text.includes(`~/.claude-alpha: plugin not installed, auto update not recorded, ${OFF}, no installed copy`))
-        assert.equal(result.failed, false)
-      })
-    })
-
-    describe('installed commit', () => {
-      const bad = [
-        ['missing', { scope: 'user' }],
-        ['not a string', { scope: 'user', gitCommitSha: 12 }],
-        ['too short', { scope: 'user', gitCommitSha: 'abc123' }],
-        ['upper case', { scope: 'user', gitCommitSha: 'A'.repeat(40) }],
-      ]
-      for (const [name, entry] of bad) {
-        test(`${name}: reads "commit not recorded" and makes no call`, () => {
-          const calls = []
-          const parts = configDir('.claude-alpha', { installed: installedJson([entry]), markets: marketsJson() })
-          const { result, text } = report(fakeLocal(parts), calls)
-          assert.ok(text.includes('plugin installed, auto update not recorded, bypass default off (no settings.json), commit not recorded'))
-          assert.deepEqual(calls, [])
-          assert.equal(result.failed, false)
-        })
-      }
-    })
-
-    describe('could not read', () => {
-      const next = configDir('.claude-next', { installed: installedJson([userEntry(NEWEST)]), markets: marketsJson({ autoUpdate: true }) })
-      const unreadable = (installed, markets, readErrors) =>
-        report(fakeLocal({ ...merge(configDir('.claude-bad', { installed, markets }), next), readErrors }))
-
-      const shapes = [
-        ['installed_plugins.json is an array', JSON.stringify([]), undefined, 'installed_plugins.json: unexpected shape'],
-        ['installed_plugins.json is null', 'null', undefined, 'installed_plugins.json: unexpected shape'],
-        ['plugins is not an object', JSON.stringify({ plugins: [] }), undefined, 'installed_plugins.json: unexpected shape'],
-        ['the plugin value is not an array', JSON.stringify({ plugins: { [PLUGIN]: {} } }), undefined, 'installed_plugins.json: unexpected shape'],
-        ['the plugin value holds a non-object', JSON.stringify({ plugins: { [PLUGIN]: ['x'] } }), undefined, 'installed_plugins.json: unexpected shape'],
-        ['known_marketplaces.json is an array', undefined, JSON.stringify([]), 'known_marketplaces.json: unexpected shape'],
-      ]
-      for (const [name, installed, markets, message] of shapes) {
-        test(`${name}`, () => {
-          const { result, text } = unreadable(installed, markets)
-          assert.equal(lineOf(text, '~/.claude-bad'), `~/.claude-bad: could not read: ${message}`)
-          assert.ok(lineOf(text, '~/.claude-next').includes('plugin installed, auto update on'))
-          assert.ok(text.startsWith('config dirs: 2 (1 with the plugin, 1 auto update on, 1 at the newest commit, 1 could not read)'))
-          assert.equal(result.failed, true)
-        })
-      }
-
-      test('bad JSON in installed_plugins.json names that file', () => {
-        const { result, text } = unreadable('{ not json', undefined)
-        assert.match(lineOf(text, '~/.claude-bad'), /^~\/\.claude-bad: could not read: installed_plugins\.json: .+/)
-        assert.equal(result.failed, true)
-      })
-
-      test('bad JSON in known_marketplaces.json names that file', () => {
-        const { text } = unreadable(undefined, '{ not json')
-        assert.match(lineOf(text, '~/.claude-bad'), /^~\/\.claude-bad: could not read: known_marketplaces\.json: .+/)
-      })
-
-      test('a read error other than a missing file is could not read, with its message on one line', () => {
-        const readErrors = { [installedPath(dirOf('.claude-bad'))]: 'EACCES: denied\nsecond line' }
-        const { result, text } = unreadable('{}', undefined, readErrors)
-        assert.equal(lineOf(text, '~/.claude-bad'), '~/.claude-bad: could not read: installed_plugins.json: EACCES: denied second line')
-        assert.ok(lineOf(text, '~/.claude-next'))
-        assert.equal(result.failed, true)
-      })
-
-      test('a CLAUDE_CONFIG_DIR that is not a directory is could not read, and the other dirs are still reported', () => {
-        const { result, text } = report(fakeLocal({ ...next, envDir: '/srv/missing' }))
-        assert.equal(lineOf(text, '/srv/missing'), '/srv/missing: could not read: not a directory')
-        assert.ok(lineOf(text, '~/.claude-next'))
-        assert.equal(result.failed, true)
-      })
-    })
-
-    describe('newest commit', () => {
-      const three = merge(
-        ...['.claude-a', '.claude-b', '.claude-c'].map((n) =>
-          configDir(n, { installed: installedJson([userEntry(OLDER)]), markets: marketsJson() })
-        )
-      )
-
-      test('makes one read-only call for three dirs on the same repo', () => {
-        const calls = []
-        report(fakeLocal(three), calls)
-        assert.deepEqual(calls, [['api', `repos/${REPO}/commits/HEAD`]])
-        assert.equal(isReadOnly(calls[0]), true)
-      })
-
-      test('makes one call per repo when dirs record different repos', () => {
-        const other = configDir('.claude-d', {
-          installed: installedJson([userEntry(OLDER)]),
-          markets: marketsJson({}, { source: 'github', repo: 'acme/other-kit' }),
-        })
-        const calls = []
-        report(fakeLocal(merge(three, other)), calls)
-        assert.deepEqual(calls.map((c) => c[1]).sort(), [`repos/${REPO}/commits/HEAD`, 'repos/acme/other-kit/commits/HEAD'])
-      })
-
-      test('makes no call when no dir has the plugin with a recorded commit', () => {
-        const calls = []
-        const parts = merge(configDir('.claude-a'), configDir('.claude-b', { installed: installedJson([{ scope: 'user' }]), markets: marketsJson() }))
-        report(fakeLocal(parts), calls)
-        assert.deepEqual(calls, [])
-      })
-
-      test('a failed read prints the unknown text, keeps the first two facts and marks failed', () => {
-        const parts = configDir('.claude-a', { installed: installedJson([userEntry(OLDER)]), markets: marketsJson({ autoUpdate: true }) })
-        const { result, text } = report(fakeLocal(parts), [], notFound)
-        assert.equal(
-          lineOf(text, '~/.claude-a'),
-          `~/.claude-a: plugin installed, auto update on, ${OFF}, newest commit unknown (could not read: Not Found)`
-        )
-        assert.equal(result.failed, true)
-      })
-
-      test('a runner that throws is a failed read, not a crash', () => {
-        const parts = configDir('.claude-a', { installed: installedJson([userEntry(OLDER)]), markets: marketsJson() })
-        const result = collectConfigDirs(() => {
-          throw new Error('could not run gh: not found')
-        }, fakeLocal(parts))
-        assert.ok(renderConfigDirs(result).includes('newest commit unknown (could not read: could not run gh: not found)'))
-        assert.equal(result.failed, true)
-      })
-
-      test('an answer with no 40-hex sha is a failed read', () => {
-        const parts = configDir('.claude-a', { installed: installedJson([userEntry(OLDER)]), markets: marketsJson() })
-        const { result, text } = report(fakeLocal(parts), [], ok({ sha: 'nope' }))
-        assert.match(lineOf(text, '~/.claude-a'), /newest commit unknown \(could not read: .+\)$/)
-        assert.equal(result.failed, true)
-      })
-
-      const sources = [
-        ['a non-github source', { source: 'git', url: 'https://example.invalid/x.git' }],
-        ['a repo with three parts', { source: 'github', repo: 'acme/agent-kit/extra' }],
-        ['a repo with a leading dot part', { source: 'github', repo: 'acme/.hidden' }],
-        ['a repo with a leading dash part', { source: 'github', repo: '-acme/agent-kit' }],
-        ['a repo that is not a string', { source: 'github', repo: 7 }],
-        ['a null source', null],
-      ]
-      for (const [name, source] of sources) {
-        test(`${name} makes no call, reads "no GitHub source recorded" and is not failed`, () => {
-          const calls = []
-          const parts = configDir('.claude-a', { installed: installedJson([userEntry(OLDER)]), markets: marketsJson({}, source) })
-          const { result, text } = report(fakeLocal(parts), calls)
-          assert.ok(text.includes('plugin installed, auto update not recorded, bypass default off (no settings.json), newest commit unknown (no GitHub source recorded)'))
-          assert.deepEqual(calls, [])
-          assert.equal(result.failed, false)
-        })
-      }
-
-      test('a missing marketplace entry reads "no GitHub source recorded" with no call', () => {
-        const calls = []
-        const parts = configDir('.claude-a', { installed: installedJson([userEntry(OLDER)]), markets: JSON.stringify({}) })
-        const { text } = report(fakeLocal(parts), calls)
-        assert.ok(text.includes('newest commit unknown (no GitHub source recorded)'))
-        assert.deepEqual(calls, [])
-      })
-    })
-  })
-
-  // Bypass default per config dir (issue #542).
-  describe('bypass default', () => {
-    const report = (local, calls = [], answer) => {
-      const result = collectConfigDirs(runner(calls, answer), local)
-      return { result, text: renderConfigDirs(result) }
-    }
-    const current = { installed: installedJson([userEntry(NEWEST)]), markets: marketsJson({ autoUpdate: true }) }
-    const mode = (defaultMode) => JSON.stringify({ permissions: { defaultMode } })
-    const BYPASS = mode('bypassPermissions')
-    const SWITCHED_OFF = JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' }, enabledPlugins: { [PLUGIN]: false } })
-    const WARN_NOT_INSTALLED =
-      '  warning: bypass default on and plugin not installed: the guard would not load here (only the orchestrai@orchestrai copy is read)'
-    const WARN_SWITCHED_OFF =
-      '  warning: bypass default on and plugin switched off in settings.json: the guard would not load here (only the orchestrai@orchestrai copy is read)'
-    const line = (text, name = '.claude-alpha') => lineOf(text, `~/${name}`)
-    const lineAfter = (text, name = '.claude-alpha') => {
-      const lines = text.split('\n')
-      return lines[lines.indexOf(line(text, name)) + 1]
-    }
-
-    describe('the fact on the dir line', () => {
-      const unexpected = 'bypass default unknown (could not read settings.json: unexpected shape)'
-      const notJson = 'bypass default unknown (could not read settings.json: not valid JSON)'
-      const cases = [
-        ['no settings.json', undefined, 'bypass default off (no settings.json)', false],
-        ['an empty object', '{}', 'bypass default off', false],
-        ['permissions with no defaultMode', JSON.stringify({ permissions: {} }), 'bypass default off', false],
-        ['defaultMode bypassPermissions', BYPASS, 'bypass default on', false],
-        ['another plain mode name is named', mode('auto'), 'bypass default off (default mode auto)', false],
-        ['only the exact spelling counts as bypass', mode('BypassPermissions'), 'bypass default off (default mode BypassPermissions)', false],
-        ['a name of 32 letters is named', mode('a'.repeat(32)), `bypass default off (default mode ${'a'.repeat(32)})`, false],
-        ['invalid JSON prints a fixed text', '{ not json', notJson, true],
-        ['an empty file is invalid JSON', '', notJson, true],
-        ['a top level array', '[]', unexpected, true],
-        ['a top level null', 'null', unexpected, true],
-        ['a top level string', '"bypassPermissions"', unexpected, true],
-        ['permissions is an array', JSON.stringify({ permissions: [] }), unexpected, true],
-        ['permissions is null', JSON.stringify({ permissions: null }), unexpected, true],
-        ['defaultMode is a number', mode(5), unexpected, true],
-        ['defaultMode is null', mode(null), unexpected, true],
-        ['defaultMode is empty', mode(''), unexpected, true],
-        ['defaultMode has a space', mode('bypass permissions'), unexpected, true],
-        ['defaultMode has a digit or dash', mode('mode-2'), unexpected, true],
-        ['defaultMode is 33 letters', mode('a'.repeat(33)), unexpected, true],
-      ]
-      for (const [name, settings, fact, failed] of cases) {
-        test(`${name}: "${fact}", ${failed ? 'exit 1' : 'exit 0'}`, () => {
-          const { result, text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings })))
-          assert.equal(line(text), `~/.claude-alpha: plugin installed, auto update on, ${fact}, at the newest commit`)
-          assert.equal(result.failed, failed)
-        })
-      }
-
-      test('a read error other than a missing file is unknown, with its message on one line, and exit 1', () => {
-        const parts = configDir('.claude-alpha', current)
-        const readErrors = { [settingsPath(dirOf('.claude-alpha'))]: 'EACCES: denied\nsecond line' }
-        const { result, text } = report(fakeLocal({ ...parts, readErrors }))
-        assert.equal(
-          line(text),
-          '~/.claude-alpha: plugin installed, auto update on, bypass default unknown (could not read settings.json: EACCES: denied second line), at the newest commit'
-        )
-        assert.equal(result.failed, true)
-      })
-
-      test('an unknown fact keeps the plugin facts and does not change the could-not-read count', () => {
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings: '{ not json' })))
-        assert.equal(text.split('\n')[0], 'config dirs: 1 (1 with the plugin, 1 auto update on, 1 at the newest commit, 0 could not read)')
-      })
-
-      test('one unknown dir does not stop the next one', () => {
-        const parts = merge(
-          configDir('.claude-alpha', { ...current, settings: '{ not json' }),
-          configDir('.claude-beta', { ...current, settings: BYPASS })
-        )
-        const { result, text } = report(fakeLocal(parts))
-        assert.ok(line(text, '.claude-alpha').includes('bypass default unknown'))
-        assert.ok(line(text, '.claude-beta').includes('bypass default on'))
-        assert.equal(result.failed, true)
-      })
-
-      test('settings.json is read once per dir, and no other path outside plugins/', () => {
-        const parts = merge(configDir('.claude-alpha', { ...current, settings: BYPASS }), configDir('.claude-beta', current))
-        const local = fakeLocal(parts)
-        const reads = []
-        const spy = { ...local, read: (path) => (reads.push(path), local.read(path)) }
-        report(spy)
-        const outside = reads.filter((p) => !p.includes('/plugins/')).sort()
-        assert.deepEqual(outside, [settingsPath(dirOf('.claude-alpha')), settingsPath(dirOf('.claude-beta'))])
-      })
-    })
-
-    describe('no part of settings.json beyond the mode name reaches the output', () => {
-      const SECRET = 'sk-invented-0123456789'
-      const leaks = (text) => /sk-invented|TOKEN|apiKeyHelper|env/.test(text)
-
-      test('broken JSON that holds a secret-like value prints the fixed text only', () => {
-        const broken = `{"env":{"TOKEN":"${SECRET}"},"apiKeyHelper":"${SECRET}","permissions":{"defaultMode":"bypassPermissions"`
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings: broken })))
-        assert.ok(text.includes('bypass default unknown (could not read settings.json: not valid JSON)'))
-        assert.equal(leaks(text), false)
-      })
-
-      test('valid JSON with a secret in env and apiKeyHelper prints nothing of it', () => {
-        const settings = JSON.stringify({ env: { TOKEN: SECRET }, apiKeyHelper: SECRET, permissions: { defaultMode: 'bypassPermissions' } })
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings })))
-        assert.equal(leaks(text), false)
-        assert.ok(text.includes('bypass default on'))
-      })
-
-      test('a secret-like value in defaultMode is not printed, it is an unexpected shape', () => {
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings: mode(SECRET) })))
-        assert.ok(text.includes('could not read settings.json: unexpected shape'))
-        assert.equal(leaks(text), false)
-      })
-
-      test('a secret-like value in enabledPlugins prints nothing of it', () => {
-        const settings = JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' }, enabledPlugins: { [PLUGIN]: SECRET } })
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { installed: current.installed, settings })))
-        assert.equal(leaks(text), false)
-      })
-    })
-
-    describe('the warning', () => {
-      test('bypass on and plugin not installed: a warning directly under the dir line, exit 0', () => {
-        const { result, text } = report(fakeLocal(configDir('.claude-beta', { settings: BYPASS })))
-        assert.equal(
-          line(text, '.claude-beta'),
-          '~/.claude-beta: plugin not installed, auto update not recorded, bypass default on, no installed copy'
-        )
-        assert.equal(lineAfter(text, '.claude-beta'), WARN_NOT_INSTALLED)
-        assert.equal(result.failed, false)
-      })
-
-      test('bypass on and a project-only entry: the plugin is not installed, so it warns', () => {
-        const installed = installedJson([{ scope: 'project', projectPath: '/p', gitCommitSha: NEWEST }])
-        const { text } = report(fakeLocal(configDir('.claude-beta', { installed, settings: BYPASS })))
-        assert.equal(lineAfter(text, '.claude-beta'), WARN_NOT_INSTALLED)
-      })
-
-      test('bypass on and the plugin switched off by an explicit false: a switched-off warning, exit 0', () => {
-        const { result, text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings: SWITCHED_OFF })))
-        assert.equal(lineAfter(text), WARN_SWITCHED_OFF)
-        assert.equal(result.failed, false)
-      })
-
-      test('bypass on, plugin not installed and enabledPlugins false: the not-installed text', () => {
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { settings: SWITCHED_OFF })))
-        assert.equal(lineAfter(text), WARN_NOT_INSTALLED)
-      })
-
-      test('bypass on with the plugin current: no warning', () => {
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings: BYPASS })))
-        assert.ok(!text.includes('  warning:'))
-      })
-
-      test('bypass on with a stale plugin: no warning', () => {
-        const installed = installedJson([userEntry(OLDER)])
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { installed, markets: marketsJson(), settings: BYPASS })))
-        assert.ok(line(text).includes('not at the newest commit'))
-        assert.ok(!text.includes('  warning:'))
-      })
-
-      test('bypass off and no plugin: no warning', () => {
-        for (const settings of [undefined, '{}', mode('auto')]) {
-          const { text } = report(fakeLocal(configDir('.claude-alpha', { settings })))
-          assert.ok(!text.includes('  warning:'), String(settings))
-        }
-      })
-
-      test('an unknown bypass fact and no plugin: no warning, exit 1', () => {
-        const { result, text } = report(fakeLocal(configDir('.claude-alpha', { settings: '{ not json' })))
-        assert.ok(!text.includes('  warning:'))
-        assert.equal(result.failed, true)
-      })
-
-      test('bypass on but the plugin files cannot be read: one could-not-read line, no bypass fact, no warning', () => {
-        const { result, text } = report(fakeLocal(configDir('.claude-alpha', { installed: '{ not json', settings: BYPASS })))
-        assert.match(line(text), /^~\/\.claude-alpha: could not read: installed_plugins\.json: /)
-        assert.ok(!text.includes('bypass default'))
-        assert.ok(!text.includes('  warning:'))
-        assert.equal(result.failed, true)
-      })
-
-      test('only the synced copy switched off: that is not the orchestrai@orchestrai key, so no warning', () => {
-        const settings = JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' }, enabledPlugins: { 'orchestrai@synced': false } })
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings })))
-        assert.ok(!text.includes('  warning:'))
-      })
-
-      test('a missing or malformed enabledPlugins is "not switched off"', () => {
-        const values = [undefined, null, [], 'false', { [PLUGIN]: 'false' }, { [PLUGIN]: 0 }, { [PLUGIN]: true }, { [PLUGIN]: null }]
-        for (const enabledPlugins of values) {
-          const settings = JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' }, enabledPlugins })
-          const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings })))
-          assert.ok(!text.includes('  warning:'), JSON.stringify(enabledPlugins))
-        }
-      })
-
-      test('a switched-off plugin with bypass off: no warning', () => {
-        const settings = JSON.stringify({ permissions: { defaultMode: 'auto' }, enabledPlugins: { [PLUGIN]: false } })
-        const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings })))
-        assert.ok(!text.includes('  warning:'))
-      })
-
-      test('a warning sits under its own dir and only that dir gets one', () => {
-        const parts = merge(configDir('.claude-a', { settings: BYPASS }), configDir('.claude-b', { settings: '{}' }))
-        const lines = report(fakeLocal(parts)).text.split('\n')
-        assert.equal(lines.filter((l) => l.startsWith('  warning:')).length, 1)
-        assert.ok(lines[1].startsWith('~/.claude-a:'))
-        assert.equal(lines[2], WARN_NOT_INSTALLED)
-        assert.ok(lines[3].startsWith('~/.claude-b:'))
-      })
-    })
-
-    describe('the note line', () => {
-      test('it is printed once, after the last dir line', () => {
-        const parts = merge(configDir('.claude-a'), configDir('.claude-b', { settings: BYPASS }), configDir('.claude-c', current))
-        const lines = report(fakeLocal(parts)).text.split('\n')
-        assert.equal(lines.filter((l) => l === NOTE).length, 1)
-        assert.equal(lines[lines.length - 2], NOTE)
-        assert.equal(lines[lines.length - 1], '')
-      })
-
-      test('it is not printed when no dir was read', () => {
-        assert.ok(!report(fakeLocal()).text.includes('note:'))
-        const bad = report(fakeLocal(configDir('.claude-a', { installed: '{ not json' }))).text
-        assert.ok(!bad.includes('note:'))
-      })
-
-      test('it is printed when only the CLAUDE_CONFIG_DIR dir was read and home could not be listed', () => {
-        const local = fakeLocal({ dirs: ['/srv/elsewhere'], envDir: '/srv/elsewhere', listError: 'EACCES: denied' })
-        const lines = report(local).text.split('\n')
-        assert.equal(lines[lines.length - 2], NOTE)
-      })
-
-      test('it is printed when one dir was read and another could not be', () => {
-        const parts = merge(configDir('.claude-a', { installed: '{ not json' }), configDir('.claude-b'))
-        assert.ok(report(fakeLocal(parts)).text.includes(NOTE))
-      })
-    })
-
-    describe('the runbook step 7 phrases stay true', () => {
-      test('a current dir line ends in "at the newest commit", with bypass on or off', () => {
-        for (const settings of [BYPASS, '{}', undefined, mode('auto')]) {
-          const { text } = report(fakeLocal(configDir('.claude-alpha', { ...current, settings })))
-          assert.ok(line(text).endsWith('at the newest commit'), String(settings))
-          assert.ok(!line(text).includes('not at the newest commit'))
-        }
-      })
-
-      test('a stale dir line contains "not at the newest commit"', () => {
-        const parts = configDir('.claude-alpha', { installed: installedJson([userEntry(OLDER)]), markets: marketsJson(), settings: BYPASS })
-        assert.ok(line(report(fakeLocal(parts)).text).includes('not at the newest commit'))
-      })
-    })
-
-    describe('a full example with three invented dirs', () => {
-      test('alpha has bypass and the plugin, beta has bypass and no plugin, gamma has neither; exit 0', () => {
-        const parts = merge(
-          configDir('.claude-alpha', { ...current, settings: BYPASS }),
-          configDir('.claude-beta', { settings: BYPASS }),
-          configDir('.claude-gamma', { settings: '{}' })
-        )
-        const { result, text } = report(fakeLocal(parts))
-        assert.equal(
-          text,
-          [
-            'config dirs: 3 (1 with the plugin, 1 auto update on, 1 at the newest commit, 0 could not read)',
-            '~/.claude-alpha: plugin installed, auto update on, bypass default on, at the newest commit',
-            '~/.claude-beta: plugin not installed, auto update not recorded, bypass default on, no installed copy',
-            WARN_NOT_INSTALLED,
-            '~/.claude-gamma: plugin not installed, auto update not recorded, bypass default off, no installed copy',
-            NOTE,
-            '',
-          ].join('\n')
-        )
-        assert.equal(result.failed, false)
-      })
-    })
-  })
-
-  // Round 1 findings from the tester (issue #502, PR #511).
-  describe('hardening', () => {
-    // The shared fake plus the extra behaviors the real disk has: `isDir`
-    // throws for errors other than "does not exist", and `real` resolves
-    // links. Both are opt-in so the earlier tests stay as they are.
-    const withDisk = (base, { isDirErrors = {}, links = {}, realErrors = [] } = {}) => ({
-      ...base,
-      isDir(path) {
-        if (path in isDirErrors) throw new Error(isDirErrors[path])
-        return base.isDir(path)
-      },
-      real(path) {
-        if (realErrors.includes(path)) throw new Error('ELOOP: cannot resolve')
-        return links[path] ?? path
-      },
-    })
-    const report = (local) => {
-      const result = collectConfigDirs(runner([]), local)
-      return { result, text: renderConfigDirs(result) }
-    }
-
-    // The whole class the script's one-line collapse covers: C0, DEL, C1, U+2028, U+2029.
-    const controlChars = [
-      ...Array.from({ length: 0x20 }, (_, i) => String.fromCharCode(i)),
-      ...Array.from({ length: 0x21 }, (_, i) => String.fromCharCode(0x7f + i)),
-      ' ',
-      ' ',
-    ]
-
-    describe('finding 1: one line per dir', () => {
-      test('a control character in a dir name never reaches the output, and the dir stays one line', () => {
-        for (const c of controlChars) {
-          const name = `.claude-x${c}y`
-          const text = report(fakeLocal({ dirs: [marker(dirOf(name))] })).text
-          const code = c.codePointAt(0).toString(16)
-          assert.ok(!text.replaceAll('\n', '').includes(c), `U+${code} reached the output`)
-          assert.deepEqual(
-            text.split('\n').slice(1),
-            [`~/.claude-x y: plugin not installed, auto update not recorded, ${OFF}, no installed copy`, NOTE, ''],
-            `U+${code} broke the dir line`
-          )
-        }
-      })
-
-      test('a control character in CLAUDE_CONFIG_DIR never reaches the output, and the dir stays one line', () => {
-        for (const c of controlChars) {
-          const envDir = `/srv/e${c}lsewhere`
-          const text = report(fakeLocal({ dirs: [envDir], envDir })).text
-          const code = c.codePointAt(0).toString(16)
-          assert.ok(!text.replaceAll('\n', '').includes(c), `U+${code} reached the output`)
-          assert.deepEqual(
-            text.split('\n').slice(1),
-            [`/srv/e lsewhere: plugin not installed, auto update not recorded, ${OFF}, no installed copy`, NOTE, ''],
-            `U+${code} broke the dir line`
-          )
-        }
-      })
-
-      test('a could-not-read line with a control character in the dir name is also one line', () => {
-        const name = '.claude-x\nFAKE: plugin installed'
-        const parts = configDir(name, { installed: '{ not json' })
-        const lines = report(fakeLocal(parts)).text.split('\n')
-        assert.equal(lines.length, 3)
-        assert.match(lines[1], /^~\/\.claude-x FAKE: plugin installed: could not read: installed_plugins\.json: /)
-      })
-
-      test('a control character in the message of a disk error is collapsed', () => {
-        const badMarker = marker(dirOf('.claude-b'))
-        const local = withDisk(fakeLocal({ dirs: [badMarker] }), {
-          isDirErrors: { [badMarker]: 'EACCES: denied\u001b[31m\nFAKE' },
-        })
-        const text = report(local).text
-        assert.ok(!text.includes('\u001b'))
-        assert.equal(text.split('\n').length, 3)
-      })
-    })
-
-    describe('finding 2: "is not there" versus "cannot be looked at"', () => {
-      const badMarker = marker(dirOf('.claude-b'))
-
-      test('a candidate whose projects folder cannot be looked at is a could-not-read line, counted, and failed', () => {
-        const tidy = { installed: installedJson([userEntry(NEWEST)]), markets: marketsJson({ autoUpdate: true }) }
-        const local = withDisk(fakeLocal(merge(configDir('.claude-a', tidy), { dirs: [badMarker] })), {
-          isDirErrors: { [badMarker]: 'EACCES: permission denied' },
-        })
-        const { result, text } = report(local)
-        const lines = text.split('\n')
-        assert.equal(lines[0], 'config dirs: 2 (1 with the plugin, 1 auto update on, 1 at the newest commit, 1 could not read)')
-        assert.equal(lineOf(text, '~/.claude-b'), '~/.claude-b: could not read: EACCES: permission denied')
-        assert.ok(lineOf(text, '~/.claude-a'))
-        assert.equal(result.failed, true)
-      })
-
-      test('a candidate that itself cannot be looked at is a could-not-read line', () => {
-        const dir = dirOf('.claude-b')
-        const local = withDisk(fakeLocal({ dirs: [marker(dir)] }), { isDirErrors: { [dir]: 'EACCES: permission denied' } })
-        const { result, text } = report(local)
-        assert.equal(lineOf(text, '~/.claude-b'), '~/.claude-b: could not read: EACCES: permission denied')
-        assert.equal(result.failed, true)
-      })
-
-      test('a dangling link is a could-not-read line', () => {
-        const dir = dirOf('.claude-x')
-        const base = fakeLocal()
-        const local = withDisk(
-          { ...base, names: (p) => (p === HOME ? ['.claude-x'] : []) },
-          { isDirErrors: { [dir]: 'dangling link' } }
-        )
-        const { result, text } = report(local)
-        assert.equal(lineOf(text, '~/.claude-x'), '~/.claude-x: could not read: dangling link')
-        assert.ok(text.startsWith('config dirs: 1 (0 with the plugin, 0 auto update on, 0 at the newest commit, 1 could not read)'))
-        assert.equal(result.failed, true)
-      })
-
-      test('a candidate with no projects folder is still skipped and not failed', () => {
-        const { result, text } = report(withDisk(fakeLocal({ dirs: [dirOf('.claude-plain')] })))
-        assert.equal(text, 'config dirs: 0 (0 with the plugin, 0 auto update on, 0 at the newest commit, 0 could not read)\n')
-        assert.equal(result.failed, false)
-      })
-
-      test('findConfigDirs carries the error on the dir and keeps the other dirs', () => {
-        const local = withDisk(fakeLocal({ dirs: [marker(dirOf('.claude-a')), badMarker] }), {
-          isDirErrors: { [badMarker]: 'EACCES: permission denied' },
-        })
-        const found = findConfigDirs(local)
-        assert.deepEqual(
-          found.dirs.map((d) => [d.path, d.error]),
-          [
-            [dirOf('.claude-a'), undefined],
-            [dirOf('.claude-b'), 'EACCES: permission denied'],
-          ]
-        )
-        assert.equal(found.error, null)
-      })
-    })
-
-    describe('finding 3: two names for one dir give one line', () => {
-      const alpha = dirOf('.claude-alpha')
-      const link = dirOf('.claude-link')
-      const tidy = { installed: installedJson([userEntry(NEWEST)]), markets: marketsJson({ autoUpdate: true }) }
-      const two = () => fakeLocal(merge(configDir('.claude-alpha', tidy), { dirs: [marker(link)] }))
-
-      test('a link to a config dir is one dir, shown under the first name in sort order, and counted once', () => {
-        const { result, text } = report(withDisk(two(), { links: { [link]: alpha, [marker(link)]: marker(alpha) } }))
-        assert.equal(
-          text,
-          'config dirs: 1 (1 with the plugin, 1 auto update on, 1 at the newest commit, 0 could not read)\n' +
-            `~/.claude-alpha: plugin installed, auto update on, ${OFF}, at the newest commit\n` +
-            `${NOTE}\n`
-        )
-        assert.equal(result.failed, false)
-      })
-
-      test('the first name in sort order wins even when it is the link', () => {
-        const first = dirOf('.claude-0link')
-        const local = withDisk(fakeLocal(merge(configDir('.claude-alpha', tidy), { dirs: [marker(first)] })), { links: { [first]: alpha } })
-        assert.deepEqual(findConfigDirs(local).dirs.map((d) => d.path), [first])
-      })
-
-      test('CLAUDE_CONFIG_DIR that is a link to a home dir is one dir', () => {
-        const base = fakeLocal({ ...configDir('.claude-alpha', tidy), dirs: ['/srv/link', marker(alpha)], envDir: '/srv/link' })
-        const local = withDisk(base, { links: { '/srv/link': alpha } })
-        assert.deepEqual(findConfigDirs(local).dirs.map((d) => d.path), [alpha])
-      })
-
-      test('when the real path cannot be resolved it falls back to the resolved path and keeps both names', () => {
-        const local = withDisk(two(), { links: { [link]: alpha }, realErrors: [link] })
-        assert.deepEqual(findConfigDirs(local).dirs.map((d) => d.path), [alpha, link])
-      })
-
-      test('a local with no real function falls back to the resolved path', () => {
-        const { real, ...rest } = withDisk(two(), { links: { [link]: alpha } })
-        assert.deepEqual(findConfigDirs(rest).dirs.map((d) => d.path), [alpha, link])
-      })
     })
   })
 })

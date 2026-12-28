@@ -171,8 +171,15 @@ test('the local entry point gives installation commands for both hosts', () => {
 test('the setup guide keeps the project rules and gives the limits of the guard', () => {
   for (const rule of [/keep the project rules/i, /@AGENTS\.md/, /gh label create ready/, /flow\.md/,
     /tm-repo-guard/, /`apply <owner>\/<repo>`/, /`--confirm <token>`/, /repository of an organization/i,
-    /each computer/i, /admin access/i, /private repository[^.]*protection/i]) {
+    /up-to-date branch/i, /admin access/i, /private repository[^.]*protection/i]) {
     assert.match(setup, rule)
+  }
+  assert.doesNotMatch(setup, /mark on this computer|each computer/i)
+})
+
+test('README and the setup guide say what the guard is', () => {
+  for (const doc of [readme, setup]) {
+    assert.match(doc, /The guard is the branch protection on GitHub and nothing else\./)
   }
 })
 
