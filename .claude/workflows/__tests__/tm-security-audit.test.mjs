@@ -12,8 +12,8 @@
  * 3. Upstream's own two test files run as part of this run, so their roughly
  *    65 tests show up by name in `npm test`.
  * 4. The orchestrai part of SKILL.md is pinned by its own tests: the header
- *    block by a SHA-256 digest, the header's model table row by row, and the
- *    frontmatter (user-typed only, no model key).
+ *    block by a SHA-256 digest and by a check that it names no model and no
+ *    agent tool, and the frontmatter (user-typed only, no model key).
  * 5. File modes: the two validators are executable, the other 18 files are not.
  *    A blob hash does not cover the mode.
  *
@@ -122,34 +122,6 @@ function frontmatterLines(text) {
   return text.slice(4, close).split('\n');
 }
 
-function fail(message) {
-  throw new Error(`header table: ${message}`);
-}
-
-// Read the model table in the header: header row, separator row, then data
-// rows. Returns { role, model, effort } per data row and throws on a table
-// with no data rows or on a row it cannot read.
-function readHeaderTable(header) {
-  const tableLines = header.split('\n').filter((l) => l.startsWith('|'));
-  const cellsOf = (line) => line.split('|').slice(1, -1).map((c) => c.trim());
-  if (tableLines.length < 3) fail('needs a header row, a separator row and at least one data row');
-  const columns = cellsOf(tableLines[0]);
-  const modelAt = columns.findIndex((c) => /^`?model`?\b/i.test(c));
-  const effortAt = columns.findIndex((c) => /^effort$/i.test(c));
-  if (modelAt < 0 || effortAt < 0) fail('needs a model column and an effort column');
-  if (!/^\|[\s|:-]+\|$/.test(tableLines[1])) fail('second row must be the separator');
-
-  return tableLines.slice(2).map((line) => {
-    const cells = cellsOf(line);
-    if (cells.length !== columns.length) fail(`row has ${cells.length} cells, expected ${columns.length}: ${line}`);
-    const models = cells[modelAt].match(/\b(sonnet|opus)\b/gi) ?? [];
-    if (models.length !== 1) fail(`model cell must name exactly one of sonnet and opus: ${line}`);
-    const effort = cells[effortAt].replaceAll('`', '');
-    if (effort !== 'high' && effort !== 'xhigh') fail(`effort cell must be high or xhigh: ${line}`);
-    return { role: cells[0], model: models[0].toLowerCase(), effort };
-  });
-}
-
 test('tm-security-audit: folder holds exactly the 20 upstream files', () => {
   assert.deepEqual(readdirSync(skillDir).sort(), Object.keys(UPSTREAM_BLOB_SHA1).sort());
 });
@@ -175,7 +147,7 @@ test('tm-security-audit: SKILL.md is upstream plus the three orchestrai changes'
 //   sed -n '/orchestrai header: begin/,/orchestrai header: end/p' SKILL.md | sha256sum
 // An edit to the header needs this digest updated on purpose, in the same
 // commit, after a person has read the edit.
-const HEADER_SHA256 = '1971aa9dc0085f6ad0abeccc4fdf2962b24e0a48d0bae345b1bcef65f8e04920';
+const HEADER_SHA256 = 'a99aca018fb214aeb737efce61c4359d999add8286f9acdb5f69149c9b2260a3';
 
 const skillText = () => readFileSync(join(skillDir, 'SKILL.md'), 'utf8');
 
@@ -206,44 +178,11 @@ test('tm-security-audit: header sits between the frontmatter and upstream\'s fir
   assert.equal(lines[end + 2], '# Security Audit', 'upstream first heading must follow the header');
 });
 
-// Role, model and effort the header must assign. The role is the first cell of
-// the header's table. Reconnaissance agents and hunters do the work, so they
-// run on the cheaper model. Critics and verifiers judge, so they run on opus.
-const EXPECTED_ROWS = [
-  { role: /^Reconnaissance agents$/, model: 'sonnet', effort: 'high' },
-  { role: /^Hunters$/, model: 'sonnet', effort: 'high' },
-  { role: /^Coverage critics\b/, model: 'opus', effort: 'xhigh' },
-  { role: /^Candidate verifiers$/, model: 'opus', effort: 'xhigh' },
-  { role: /^Record verifiers\b/, model: 'opus', effort: 'xhigh' },
-];
-
-test('tm-security-audit: header table gives each role its model and effort', () => {
-  const rows = readHeaderTable(headerBlock(skillText()));
-  assert.equal(rows.length, EXPECTED_ROWS.length, 'every table row must be one of the expected roles');
-  for (const want of EXPECTED_ROWS) {
-    const hits = rows.filter((r) => want.role.test(r.role));
-    assert.equal(hits.length, 1, `expected exactly one row for ${want.role}`);
-    assert.equal(hits[0].model, want.model, `${hits[0].role}: model`);
-    assert.equal(hits[0].effort, want.effort, `${hits[0].role}: effort`);
-  }
+test('tm-security-audit: the orchestrai header names no model and no agent tool', () => {
+  const header = headerBlock(skillText());
+  assert.doesNotMatch(header, /\b(claude|anthropic|opus|sonnet|haiku|fable|mythos|openai|gpt|codex|gemini|opencode|hermes)\b/i);
+  assert.doesNotMatch(header, /\b(agent|task|skill) tool\b|subagent_type|general-purpose/i);
 });
-
-const TABLE_HEAD = '| Upstream role | Agent type | Defined in | `model` (tier) | Effort |\n|---|---|---|---|---|\n';
-const BAD_TABLES = {
-  'no data rows': TABLE_HEAD,
-  'no table': 'plain text\n',
-  'a row with a missing cell': `${TABLE_HEAD}| Hunters | \`general\` | HUNTING.md | \`sonnet\` |\n`,
-  'a model cell that names both models': `${TABLE_HEAD}| Hunters | \`general\` | HUNTING.md | \`sonnet\` or \`opus\` | \`high\` |\n`,
-  'a model cell outside sonnet and opus': `${TABLE_HEAD}| Hunters | \`general\` | HUNTING.md | \`fable\` | \`high\` |\n`,
-  'an effort cell of max': `${TABLE_HEAD}| Hunters | \`general\` | HUNTING.md | \`sonnet\` | \`max\` |\n`,
-};
-for (const [label, table] of Object.entries(BAD_TABLES)) {
-  test(`tm-security-audit: header table reader rejects ${label}`, () => {
-    // The message check keeps a broken reader (for example a ReferenceError)
-    // from passing as a rejection.
-    assert.throws(() => readHeaderTable(table), /^Error: header table: /);
-  });
-}
 
 test('tm-security-audit: SKILL.md frontmatter is user-typed only', () => {
   const lines = frontmatterLines(skillText());
@@ -255,7 +194,7 @@ test('tm-security-audit: SKILL.md frontmatter has no model key', () => {
   assert.deepEqual(
     lines.filter((l) => /^model\s*:/.test(l)),
     [],
-    'a model: key would pin the skill to a model; the header table assigns models per role',
+    'a model: key would pin the skill to a model; the user selects the model of the session',
   );
 });
 

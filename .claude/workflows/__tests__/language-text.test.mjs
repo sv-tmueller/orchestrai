@@ -13,6 +13,7 @@ const FILES = [
   '.claude/skills/tm-developer/SKILL.md',
   '.claude/skills/tm-repo-guard/SKILL.md',
   '.claude/skills/tm-reviewer/SKILL.md',
+  '.claude/skills/tm-security-audit/SKILL.md',
   '.github/ISSUE_TEMPLATE/plan.md',
   '.github/pull_request_template.md',
   'AGENTS.md',
@@ -123,6 +124,10 @@ function languageErrors(markdown) {
   return errors
 }
 
+// A copied file keeps the text of its project. Only its orchestrai header obeys the guide.
+const ownText = (markdown) =>
+  markdown.match(/<!-- orchestrai header: begin -->\n([\s\S]*?)<!-- orchestrai header: end -->/)?.[1] ?? markdown
+
 const words = (n) => Array(n).fill('word').join(' ')
 const kinds = (markdown) => languageErrors(markdown).map((error) => error.split(':')[0])
 
@@ -167,10 +172,16 @@ describe('language checker', () => {
   ]) {
     test(`accepts ${name}`, () => assert.deepEqual(kinds(markdown), []))
   }
+
+  test('examines only the orchestrai header of a copied file', () => {
+    const copied = '<!-- orchestrai header: begin -->\nStop; start.\n<!-- orchestrai header: end -->\n\nEnsure it.'
+    assert.deepEqual(kinds(ownText(copied)), ['semicolon'])
+    assert.deepEqual(kinds(ownText('Ensure it.')), ['word'])
+  })
 })
 
 for (const file of FILES) {
   test(`${file} obeys the writing guide`, () => {
-    assert.deepEqual(languageErrors(readFileSync(join(root, file), 'utf8')), [])
+    assert.deepEqual(languageErrors(ownText(readFileSync(join(root, file), 'utf8'))), [])
   })
 }

@@ -5,29 +5,27 @@ disable-model-invocation: true
 ---
 
 <!-- orchestrai header: begin -->
-**orchestrai header.** This block and two frontmatter lines (`name: tm-security-audit` and `disable-model-invocation: true`) are the only orchestrai text in this folder. Everything else is Cloudflare's `skills/security-audit/` from https://github.com/cloudflare/security-audit-skill at commit `c1c8a8c1471069fb0e188eeaff69b8e8db6564a8`, byte for byte, under the MIT License, Copyright (c) 2025-2026 Cloudflare, Inc. The full notice is in `THIRD_PARTY_NOTICES.md` at the orchestrai repo root. Upstream wording is kept as is, also where it departs from orchestrai's writing style. Nothing updates it automatically; moving to a newer upstream commit requires a local plan.
+**orchestrai header.** Only this block and two lines of the frontmatter are text from orchestrai.
+The two lines are `name: tm-security-audit` and `disable-model-invocation: true`.
+All other text in this folder is a copy, byte for byte, and it keeps the style of its source:
 
-**User-typed only.** Invoke this skill explicitly with its slash command in Claude Code or select it in Codex.
+- Source: `skills/security-audit/` from https://github.com/cloudflare/security-audit-skill
+- Commit: `c1c8a8c1471069fb0e188eeaff69b8e8db6564a8`
+- License: MIT License, Copyright (c) 2025-2026 Cloudflare, Inc. The full text is in `THIRD_PARTY_NOTICES.md` of the orchestrai repository.
 
-**How upstream's terms map here.**
+Nothing updates the copy automatically. A change to a newer commit of the source has its own issue.
 
-- Parent: the session the user typed the command in. This skill does not change that session's model or effort.
-- Task tool: the Agent tool, with `subagent_type: "general-purpose"` for both the `research` and the `general` agent.
-- Model: set the Agent tool's `model` on every dispatch. The role decides it, not the agent type:
+**Start.** Only the user starts this skill, with its command.
 
-| Upstream role | Agent type | Defined in | `model` (tier) | Effort |
-|---|---|---|---|---|
-| Reconnaissance agents | `research` | RECONNAISSANCE.md, Phase 1 | `sonnet` (worker) | `high` |
-| Hunters | `general` | HUNTING.md, Phase 2 | `sonnet` (worker) | `high` |
-| Coverage critics, post-wave and final-clean | `research` | HUNTING.md, "Coverage-critic waves" | `opus` (judgment) | `xhigh` |
-| Candidate verifiers | `general` | VALIDATION-AND-REPORTING.md, Phase 3 | `opus` (judgment) | `xhigh` |
-| Record verifiers, and the fresh verifier for a material replacement | `research` | VALIDATION-AND-REPORTING.md, Phase 5 | `opus` (judgment) | `xhigh` |
+**Terms of the source.**
 
-Any other dispatch, guidance-mode focused agents included: `sonnet` (worker) at `high`.
+- The parent is the session in which the user started this skill.
+- For a `research` agent or a `general` agent, use the general agent type of your platform.
+- The user selects the model and the effort of the session. Each agent uses the same model and the same effort.
+- The skill does not change the model or the effort.
 
-Pass the effort with the model where the Agent tool takes an `effort` parameter. A dispatch without one inherits the session's effort, so run this skill from a session at `xhigh` or lower. Never use `max`, and never a `model` value other than `sonnet` or `opus`. If an `opus` dispatch dies on a usage limit, send it and every later `opus` dispatch of this audit to `sonnet` at `xhigh`, and say so in the final message to the user.
-
-**Cost.** The number of `opus` verifiers grows with the number of candidates. Upstream's agent budget ("Cost budget" below) is the only cap, so propose one before a full audit of a large target.
+**Cost.** Each candidate gets one or more verifiers. Thus, more candidates cause a higher cost.
+The agent budget in "Cost budget" below is the only limit. Before a full audit of a large target, propose a budget.
 <!-- orchestrai header: end -->
 
 # Security Audit
