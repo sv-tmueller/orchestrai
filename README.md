@@ -1,120 +1,90 @@
 # OrchestrAI
 
-Thomas uses OrchestrAI to build changes in personal repositories with Claude Code
-or Codex. Both hosts read the same local workflow in [AGENTS.md](AGENTS.md).
-The plugin supplies skills. The target repository selects the workflow.
+OrchestrAI is the personal plugin of Thomas for his own repositories.
+It gives six skills to Claude Code and Codex.
+GitHub holds all work. One change has one issue, one branch and one pull request to `main`.
+Each repository has its rules in its AGENTS.md. [AGENTS.md](AGENTS.md) has the rules of this repository.
 
 ## Install
 
-In Claude Code run:
+In Claude Code, run these commands:
 
 ```text
 /plugin marketplace add sv-tmueller/orchestrai
 /plugin install orchestrai@orchestrai
 ```
 
-In a shell with Codex CLI run:
+For Codex, run these commands in a shell:
 
 ```sh
 codex plugin marketplace add sv-tmueller/orchestrai
 codex plugin add orchestrai@orchestrai
 ```
 
-Enable Superpowers on the host for brainstorming, writing-plans and
-executing-plans. Follow the [personal project setup](NEW-PROJECT-SETUP.md)
-to select local flow and preview guard changes.
+Then add the flow to each repository. The [setup guide](NEW-PROJECT-SETUP.md) gives the steps.
 
-## Start or resume work
+## Use the flow
 
-In Claude Code invoke `/orchestrai:tm-advisor`. In Codex select
-`orchestrai:tm-advisor` from the `$` picker. Start from clean `main` when project rules allow it.
-Use a blank request
-or an idea, or ask to resume an existing plan. The advisor reads the
-repository rules, milestone and Git state, then gives the branch, goal,
-last verified step and next decision. If the project prohibits the
-advisor, follow AGENTS.md manually.
+Thomas starts each session. He uses a new session for each role.
 
-A verified integration branch opts into the adopted workflow with
-`- OrchestrAI workflow: autonomous-v1` under `## Local flow`. The advisor
-hands off to the installed workflow. Approving the milestone design
-covers routine plan execution, review and integration. Each milestone
-keeps its own worktree so work can resume after an interruption. When
-integration is verified, the workflow reports the result and shows the
-full pending release for a separate decision pinned to both branch tips.
+1. **Plan:** start `tm-advisor` with an idea. It asks questions and shows the text of one issue.
+2. **Approve:** Thomas approves the text. Then the issue gets the label `ready`.
+3. **Build:** start `tm-developer` with the issue number. It makes the change and one pull request.
+4. **Review:** start `tm-reviewer` with the same number. It corrects small defects.
+5. **Merge:** the last session merges the pull request when each check is green.
 
-Legacy repositories use the following flow.
-
-1. Agree on the change and branch from the integration branch before committing a design.
-   The owner approves the design, then approves the plan separately.
-2. Execute the plan, run the checks and review the result. Record the outcome
-   on the plan branch.
-3. The owner tries the reviewed build, decides whether to keep it and
-   integrates kept plans into the integration branch. After the owner authorizes release,
-   open one milestone PR from the integration branch to `main`, wait for the full suite and
-   required checks to pass, and merge with a merge commit.
-
-In a legacy repository, show an obvious low-risk edit for exact approval
-before making it on its own branch. Verify, push the branch and report.
-
-Existing repositories can keep `next`. New setups use `dev`. Each
-repository has exactly one integration branch. The owner approves any
-cutover and released plan branch cleanup separately. See the
-[integration branch rollout](docs/operations/integration-branch-rollout.md).
+An issue with `Review: no` has no review. Then the developer does the merge.
+The section "Flow" in AGENTS.md has the full rules.
 
 ## Skills
 
-- `tm-advisor` starts or resumes local work.
+- `tm-advisor` makes one issue from an idea.
+  In Claude Code, type `/orchestrai:tm-advisor <idea>`.
+  In Codex, select `orchestrai:tm-advisor` from the `$` list and give the idea.
 - `tm-developer` starts the developer role for one issue.
   In Claude Code, type `/orchestrai:tm-developer <issue number>`.
   In Codex, select `orchestrai:tm-developer` and give the issue number.
 - `tm-reviewer` starts the reviewer role for one issue. Use a new session.
   In Claude Code, type `/orchestrai:tm-reviewer <issue number>`.
   In Codex, select `orchestrai:tm-reviewer` and give the issue number.
-- `tm-inbox` triages issues on request and asks separately before closing
-  issues that are accounted for on the verified remote integration branch.
-- `tm-repo-guard` checks protection and previews local setup. The owner
-  confirms changes. Guard decisions are advisory.
-- `tm-grill-me` clarifies a proposal through questions.
-- `tm-security-audit` gives security guidance and runs an audit on explicit
-  request.
+- `tm-repo-guard` examines the branch protection. After a confirmation, it can set the protection.
+- `tm-grill-me` asks questions to make a proposal clear.
+- `tm-security-audit` gives security guidance. It does an audit only when Thomas tells it to do that.
 
-## Read Claude Code usage manually
+## Read the token usage
 
-From the target project checkout, run the usage reader from the OrchestrAI
-checkout. Pass the session ID you want to inspect.
+The usage reader shows the tokens of one Claude Code session and an estimate of the cost.
+The estimate uses the list prices of the API.
+Go to the folder of the project. Then run the reader from the OrchestrAI folder with the session ID:
 
 ```sh
 node /path/to/orchestrai/.claude/tools/token-usage.mjs --session <session-id>
 ```
 
-Set `CLAUDE_CONFIG_DIR` if that session used a separate Claude Code profile,
-or pass `--project-dir <transcript-directory>` to select the transcript
-directory. The report shows observed tokens and API list-price estimates.
+If the session used a different Claude Code profile, set `CLAUDE_CONFIG_DIR`.
+As an alternative, give the folder of the transcripts with `--project-dir <folder>`.
 
 ## License
 
-**Copyright (c) 2026 Thomas Mueller. All rights reserved.**
-
-This source code is published for demonstration and portfolio purposes only. No license is granted to use, copy, modify, merge, publish, distribute, sublicense, or sell any part of this software, in whole or in part, in any other project (public or private) without prior written permission from the copyright holder.
-
-Unauthorized reuse of any portion of this code constitutes copyright infringement and will be pursued accordingly.
+> **Copyright (c) 2026 Thomas Mueller. All rights reserved.**
+>
+> This source code is published for demonstration and portfolio purposes only. No license is granted to use, copy, modify, merge, publish, distribute, sublicense, or sell any part of this software, in whole or in part, in any other project (public or private) without prior written permission from the copyright holder.
+>
+> Unauthorized reuse of any portion of this code constitutes copyright infringement and will be pursued accordingly.
 
 ### Third-party material
 
-Two skills carry their own MIT attribution because they come from
-MIT-licensed sources: `.claude/skills/tm-grill-me/SKILL.md` (near-verbatim,
-from `mattpocock/skills`) and `.claude/skills/tm-security-audit/` (a verbatim
-copy of `skills/security-audit/` from `cloudflare/security-audit-skill` at a
-pinned commit, with a short orchestrai header in its `SKILL.md`). The
-attribution and each source project's full MIT license text are in
-`THIRD_PARTY_NOTICES.md`. This does not change the license of the rest of the
-repo above; it is a normal mixed-license pattern where MIT-licensed material
-from other projects keeps its own attribution inside an otherwise
-all-rights-reserved codebase.
+Two skills contain material with an MIT license:
 
-The research on `vijaythecoder/awesome-claude-agents`
-(`docs/research/2026-07-04-awesome-claude-agents-adoption.md`) and the
-flat-star diagram credit to `owainlewis/youtube-tutorials`
-(`docs/team-architecture.md`) use only ideas and observations from those
-sources, not file copies, so no attribution is required for them beyond the
-credit already given in place.
+- `.claude/skills/tm-grill-me/SKILL.md` is almost the same as its source in `mattpocock/skills`.
+- `.claude/skills/tm-security-audit/` is a copy of `skills/security-audit/` from `cloudflare/security-audit-skill` at one commit.
+  Its `SKILL.md` has a short header from this repository.
+
+`THIRD_PARTY_NOTICES.md` has the source and the full license text of each project.
+The MIT license is only for that material. The license above is for all other files.
+
+Two documents use ideas from other projects, but they contain no copied files.
+Each document names its source:
+
+- `docs/research/2026-07-04-awesome-claude-agents-adoption.md` uses `vijaythecoder/awesome-claude-agents`.
+- `docs/team-architecture.md` uses a diagram idea from `owainlewis/youtube-tutorials`.
