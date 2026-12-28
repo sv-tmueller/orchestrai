@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +9,7 @@ const root = join(__dir, '..', '..', '..')
 
 const claude = readFileSync(join(root, 'CLAUDE.md'), 'utf8')
 const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8')
+const readme = readFileSync(join(root, 'README.md'), 'utf8')
 
 const headings = (text) => text.split('\n').filter((l) => /^#{2,3} /.test(l))
 
@@ -105,17 +106,55 @@ test('integration migration milestone names the ordered stages', () => {
   ])
 })
 
-test('the plugin tree contains only the five local skills', () => {
+test('the plugin tree contains only the seven local skills', () => {
   const skills = join(root, '.claude', 'skills')
   const names = readdirSync(skills, { withFileTypes: true })
     .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
-  assert.deepEqual(names, ['tm-advisor', 'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-security-audit'])
+  assert.deepEqual(names, [
+    'tm-advisor', 'tm-developer', 'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-reviewer', 'tm-security-audit',
+  ])
   for (const name of names) {
     assert.ok(existsSync(join(skills, name, 'SKILL.md')), name)
     assert.ok(!existsSync(join(skills, name, 'SKILL.hermes.md')), name)
   }
   for (const path of ['.claude/agents', '.claude/adapters', 'scripts/seat-stall-probe.mjs']) {
     assert.ok(!existsSync(join(root, path)), path)
+  }
+})
+
+describe('role skills', () => {
+  for (const [name, parts] of [['tm-developer', ['Build']], ['tm-reviewer', ['Review', 'Merge']]]) {
+    const folder = join(root, '.claude', 'skills', name)
+    const read = () => readFileSync(join(folder, 'SKILL.md'), 'utf8')
+    const flowPath = () => {
+      const path = read().match(/`([^`\n]*flow\.md)`/)
+      assert.ok(path, `${name} names no path to flow.md`)
+      return join(folder, path[1])
+    }
+
+    test(`${name} names a path to flow.md that exists`, () => {
+      assert.ok(existsSync(flowPath()), flowPath())
+    })
+
+    test(`${name} names parts that flow.md has`, () => {
+      const step = read().split('\n').find((line) => /^\d+\. Do the parts? /.test(line))
+      assert.ok(step, `${name} has no step that names the parts`)
+      const named = [...step.matchAll(/"([^"]+)"/g)].map((match) => match[1])
+      assert.deepEqual(named, parts)
+      const flow = readFileSync(flowPath(), 'utf8').split('\n')
+      for (const part of named) assert.ok(flow.includes(`**${part}**`), part)
+    })
+
+    test(`only Thomas can start ${name}`, () => {
+      const frontmatter = read().match(/^---\n([\s\S]*?)\n---\n/)
+      assert.ok(frontmatter, `${name} has no frontmatter`)
+      assert.ok(frontmatter[1].split('\n').includes('disable-model-invocation: true'))
+    })
+
+    test(`README.md gives the command of ${name} for each host`, () => {
+      assert.ok(readme.includes(`/orchestrai:${name} <issue number>`))
+      assert.match(readme, new RegExp(`Codex[^.]*\`orchestrai:${name}\``))
+    })
   }
 })
 
@@ -143,7 +182,6 @@ test('AGENTS.md Guardrails states the payment rule for a file with a line-cap te
   }
 })
 
-const readme = readFileSync(join(root, 'README.md'), 'utf8')
 const setup = readFileSync(join(root, 'NEW-PROJECT-SETUP.md'), 'utf8')
 
 test('the local entry point gives installation commands for both hosts', () => {
@@ -178,12 +216,13 @@ test('both manifests advertise the same local plugin', () => {
     assert.match(description, /local/i)
     assert.doesNotMatch(description, /role agents|orchestrator team/i)
   }
+  for (const { description } of [market.plugins[0], plugin]) assert.match(description, /^Seven skills /)
 })
 
-test('README advertises both advisor entry points and five local skills', () => {
+test('README advertises both advisor entry points and seven local skills', () => {
   for (const text of [
     '/orchestrai:tm-advisor', 'orchestrai:tm-advisor',
-    'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-security-audit',
+    'tm-developer', 'tm-grill-me', 'tm-inbox', 'tm-repo-guard', 'tm-reviewer', 'tm-security-audit',
     '.claude/tools/token-usage.mjs', '--session',
   ]) assert.ok(readme.includes(text), text)
   assert.match(readme, /Codex[^.]*`orchestrai:tm-advisor`/)

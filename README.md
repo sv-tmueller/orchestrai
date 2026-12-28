@@ -64,6 +64,12 @@ cutover and released plan branch cleanup separately. See the
 ## Skills
 
 - `tm-advisor` starts or resumes local work.
+- `tm-developer` starts the developer role for one issue.
+  In Claude Code, type `/orchestrai:tm-developer <issue number>`.
+  In Codex, select `orchestrai:tm-developer` and give the issue number.
+- `tm-reviewer` starts the reviewer role for one issue. Use a new session.
+  In Claude Code, type `/orchestrai:tm-reviewer <issue number>`.
+  In Codex, select `orchestrai:tm-reviewer` and give the issue number.
 - `tm-inbox` triages issues on request and asks separately before closing
   issues that are accounted for on the verified remote integration branch.
 - `tm-repo-guard` checks protection and previews local setup. The owner
