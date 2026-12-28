@@ -36,28 +36,59 @@ test('AGENTS.md uses no @ import syntax', () => {
   assert.equal(agents.match(/(?:^|\s)@(?:[^\s\\]|\\ )+/), null)
 })
 
-test('new milestones use one design approval through integration', () => {
-  assert.match(agents, /^- OrchestrAI workflow: autonomous-v1$/m)
-  const rules = agents.replace(/\s+/g, ' ')
-  assert.match(rules, /Thomas approves the design once/)
-  assert.match(rules, /integrate verified milestones into dev one at a time/)
-  assert.doesNotMatch(rules, /approve the plan|decides whether to keep/i)
+test('the section Flow is the same as the flow text of the plugin', () => {
+  const flow = readFileSync(join(root, '.claude', 'skills', 'tm-advisor', 'flow.md'), 'utf8')
+  const section = agents.match(/^## Flow\n[\s\S]*?(?=^## |(?![\s\S]))/m)
+  assert.ok(section, 'AGENTS.md has no "## Flow" heading')
+  assert.equal(section[0].trim(), flow.trim())
 })
 
-test('release requires a separate decision and a checked merge commit', () => {
-  const rules = agents.replace(/\s+/g, ' ')
-  assert.match(rules, /Ask Thomas before releasing the exact pending changes to main/)
-  assert.match(rules, /checked milestone PR with a merge commit/)
-  assert.match(rules, /Never push directly to main/)
+test('AGENTS.md names no vendor, no model and no agent tool', () => {
+  // A path in inline code can contain such a name.
+  const names = agents.replace(/`[^`\n]*`/g, '')
+    .match(/\b(?:claude|anthropic|codex|openai|gpt|gemini|fable|opus|sonnet|haiku|astra|superpowers|hermes|orca|herdr|t3 code)\b/gi)
+  assert.equal(names, null)
 })
 
-test('local advisor owns entry and inbox stays explicit', () => {
-  const opening = agents.split('## Local flow')[0].replace(/\s+/g, ' ')
-  assert.match(opening, /Claude Code[^.]*tm-advisor/)
-  assert.match(opening, /Codex[^.]*tm-advisor/)
-  assert.doesNotMatch(opening, /issue workflow|issue pipeline|process-core|team-guide/i)
-  assert.match(agents, /only when Thomas requests inbox triage/)
-  assert.match(agents, /confirm before closing/i)
+test('the old local flow is gone from AGENTS.md', () => {
+  assert.doesNotMatch(agents, /local flow|integration branch|autonomous-v1|milestone|sub-agent|docs\/later\.md|docs\/feedback\.md/i)
+})
+
+test('one line in AGENTS.md stops the old advisor', () => {
+  const lines = agents.split('\n').filter((line) => line.includes('tm-advisor'))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^Do not use `tm-advisor` in this repository\./)
+})
+
+test('AGENTS.md names the test command and the check on GitHub', () => {
+  const section = agents.match(/^## Useful commands\n([\s\S]*?)(?=^## |(?![\s\S]))/m)[1]
+  assert.match(section, /^npm test$/m)
+  assert.ok(section.includes('`Unit tests`'))
+  const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
+  assert.match(ci, /^    name: Unit tests$/m)
+})
+
+test('the one issue template has the parts of a plan and sets no label', () => {
+  const dir = join(root, '.github', 'ISSUE_TEMPLATE')
+  const files = readdirSync(dir)
+  assert.equal(files.length, 1)
+  const template = readFileSync(join(dir, files[0]), 'utf8')
+  // An empty value is not "no". Thus an issue with no decision gets a review.
+  assert.match(template, /^Review:$/m)
+  for (const part of ['Outcome', 'Done means', 'Not now']) {
+    assert.ok(template.split('\n').includes(`## ${part}`), part)
+  }
+  assert.doesNotMatch(template, /^labels:/m)
+})
+
+test('the pull request template has a place for each result', () => {
+  const template = readFileSync(join(root, '.github', 'pull_request_template.md'), 'utf8')
+  assert.match(template, /^Closes #$/m)
+  for (const part of ['Tested commit', 'Results', 'Review result', 'Leftovers']) {
+    assert.ok(template.split('\n').includes(`## ${part}`), part)
+  }
+  const results = template.split('## Results')[1].split('\n## ')[0]
+  for (const part of ['Tests', 'Done means', 'Not now']) assert.ok(results.includes(part), part)
 })
 
 test('integration migration milestone names the ordered stages', () => {
@@ -177,7 +208,6 @@ test('README and setup give only local workflow guidance', () => {
 })
 
 test('setup preserves the single integration head', () => {
-  assert.match(agents, /^- Flow: local\n- Integration branch: dev$/m)
   assert.match(setup, /never create both heads/i)
   assert.match(setup, /clean main/i)
 })
