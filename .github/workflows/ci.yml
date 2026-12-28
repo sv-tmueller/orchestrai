@@ -1,9 +1,7 @@
-# Adapted from .claude/skills/tm-repo-guard/templates/ci.yml.
-#
-# This repo has no install, typecheck, lint, build, or e2e step: no
-# dependencies, no lockfile, no application runtime (see CLAUDE.md's
-# "Useful commands"). The template's staged checks/build/e2e jobs collapse
-# to the one stage this repo actually has: unit tests.
+# This repository has one CI stage: the unit tests.
+# It has no dependencies, no lockfile and no application. Thus there is no job
+# for an installation, a typecheck, a lint, a build or e2e tests.
+# The section "Useful commands" of AGENTS.md gives the commands.
 
 name: CI
 

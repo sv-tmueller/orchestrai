@@ -42,7 +42,8 @@ With no argument, it reads the protection of the repositories and changes nothin
 The command does these things:
 
 - It protects the default branch and keeps the required checks that exist.
-- If the repository has no rule, it uses the checks of the newest pull request as the required checks.
+- If the repository has no rule, it uses the checks of one pull request as the required checks.
+  This is the newest pull request that is not a draft and has only completed checks.
 - With a required check, the rule accepts only an up-to-date branch. GitHub refuses a merge if `main` has commits that the branch does not have.
 - It adds no required check and no up-to-date requirement to a rule that has no required checks.
 - It removes the old required check `orchestrai/review`.
