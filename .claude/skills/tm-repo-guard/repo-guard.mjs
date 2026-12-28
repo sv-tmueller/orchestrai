@@ -539,10 +539,10 @@ export function collect(run) {
 // Output
 // ---------------------------------------------------------------------------
 
-const PROTECTION_LABELS = {
-  present: 'present',
-  none: 'none',
-  unavailable: 'not available on the current plan',
+function protectionState({ kind, requiredChecks }) {
+  if (kind === 'unavailable') return 'not available on the current plan'
+  if (kind === 'none') return 'no rule'
+  return requiredChecks.length > 0 ? 'rule with required checks' : 'rule with no required checks'
 }
 
 export function render({ login, entries }) {
@@ -561,7 +561,7 @@ export function render({ login, entries }) {
     const { facts, result } = e
     lines.push(`${e.repo}: ${result.state}`)
     lines.push(`  visibility: ${facts.visibility}`)
-    lines.push(`  protection: ${PROTECTION_LABELS[facts.protection.kind]}`)
+    lines.push(`  protection: ${protectionState(facts.protection)}`)
     if (facts.protection.kind !== 'unavailable') {
       const p = facts.protection.kind === 'present' ? facts.protection : {}
       lines.push(`  applies to admins: ${p.enforceAdmins ? 'yes' : 'no'}`)

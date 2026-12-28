@@ -1099,51 +1099,19 @@ describe('render', () => {
     assert.match(text, /test files: at least 7/)
   })
 
-  test('prints protection and required checks for a set-up repo', () => {
-    const text = render({ login: 'o', entries: [entry('o/a', setUp)] })
-    assert.match(text, /^ {2}protection: present$/m)
-    assert.match(text, /^ {2}required checks: Unit tests$/m)
-  })
-
-  test('lists every required check, including one that never runs on PRs', () => {
-    const protection = { kind: 'present', requiredChecks: ['Unit tests', 'stale-check'], prRequired: true, forcePushesOff: true, enforceAdmins: true, strict: false }
-    const text = render({ login: 'o', entries: [entry('o/a', setUp, { protection })] })
-    assert.match(text, /^ {2}required checks: Unit tests, stale-check$/m)
-  })
-
-  test('says none for required checks when protection has none', () => {
-    const protection = { kind: 'present', requiredChecks: [], prRequired: true, forcePushesOff: true }
-    const text = render({ login: 'o', entries: [entry('o/a', setUp, { protection })] })
-    assert.match(text, /^ {2}protection: present$/m)
-    assert.match(text, /^ {2}required checks: none$/m)
-  })
-
-  test('prints missing protection and empty required checks', () => {
-    const text = render({
-      login: 'o',
-      entries: [
-        entry('o/a', { state: 'not set up', missing: ['branch protection'], layers: ['base'] }, {
-          protection: { kind: 'none' },
-        }),
-      ],
-    })
-    assert.match(text, /^ {2}protection: none$/m)
-    assert.match(text, /^ {2}required checks: none$/m)
-  })
-
-  test('prints protection as not available on the current plan', () => {
-    const text = render({
-      login: 'o',
-      entries: [
-        entry(
-          'o/a',
-          { state: 'blocked', reason: 'branch protection is not available on the current plan', missing: [], layers: ['base'] },
-          { protection: { kind: 'unavailable', message: 'Upgrade to GitHub Pro' } }
-        ),
-      ],
-    })
-    assert.match(text, /^ {2}protection: not available on the current plan$/m)
-    assert.match(text, /^ {2}required checks: none$/m)
+  describe('the four protection states', () => {
+    const rule = { kind: 'present', prRequired: true, forcePushesOff: true, enforceAdmins: true, strict: true }
+    for (const [name, protection, line, checks] of [
+      ['a rule with required checks', { ...rule, requiredChecks: ['Unit tests', 'stale-check'] }, 'rule with required checks', 'Unit tests, stale-check'],
+      ['a rule with no required checks', { ...rule, requiredChecks: [] }, 'rule with no required checks', 'none'],
+      ['no rule', { kind: 'none' }, 'no rule', 'none'],
+      ['protection not available', { kind: 'unavailable', message: 'Upgrade to GitHub Pro' }, 'not available on the current plan', 'none'],
+    ]) {
+      test(`prints ${name}`, () => {
+        const text = render({ login: 'o', entries: [entry('o/a', setUp, { protection })] })
+        assert.deepEqual(text.match(/^ {2}(protection|required checks): .*$/gm), [`  protection: ${line}`, `  required checks: ${checks}`])
+      })
+    }
   })
 
   test('prints applies to admins and up to date required', () => {
