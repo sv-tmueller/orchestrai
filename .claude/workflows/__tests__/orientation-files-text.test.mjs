@@ -74,7 +74,7 @@ test('the one issue template has the parts of a plan and sets no label', () => {
   const template = readFileSync(join(dir, files[0]), 'utf8')
   // An empty value is not "no". Thus an issue with no decision gets a review.
   assert.match(template, /^Review:$/m)
-  for (const part of ['Outcome', 'Done means', 'Not now']) {
+  for (const part of ['Outcome', 'Done means', 'Acceptance tests', 'Not now']) {
     assert.ok(template.split('\n').includes(`## ${part}`), part)
   }
   assert.doesNotMatch(template, /^labels:/m)

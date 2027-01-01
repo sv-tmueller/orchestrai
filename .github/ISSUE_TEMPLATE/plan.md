@@ -14,6 +14,14 @@ Review:
 
 - [ ]
 
+## Acceptance tests
+
+<!-- Write one to three cases. Write more only for a separate requirement or risk. Each case supports an item in "Done means". -->
+<!-- If no case is useful, write "None" and give the reason. -->
+
+1. Input or condition:
+   Expected result:
+
 ## Not now
 
 -
