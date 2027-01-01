@@ -44,7 +44,9 @@ describe('tm-advisor', () => {
 
   test('the issue text has the parts of the issue template', () => {
     const text = part('Issue text')
-    for (const name of ['`Review: yes`', '`Review: no`', '`## Outcome`', '`## Done means`', '`## Not now`']) {
+    for (const name of [
+      '`Review: yes`', '`Review: no`', '`## Outcome`', '`## Done means`', '`## Acceptance tests`', '`## Not now`',
+    ]) {
       assert.ok(text.includes(name), name)
     }
   })

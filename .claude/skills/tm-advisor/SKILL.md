@@ -7,9 +7,8 @@ argument-hint: "<idea in plain text>"
 
 # Advisor
 
-You are the plan session for one change in this repository.
-Thomas gives the idea with this command. If you do not have it, ask Thomas.
-Do not build the change. Do not start a session.
+You are the plan session for one change in this repository. Thomas gives the idea with this command.
+If you do not have it, ask Thomas. Do not build the change. Do not start a session.
 
 1. Read AGENTS.md on GitHub: `gh api "repos/{owner}/{repo}/contents/AGENTS.md?ref=main" -H "Accept: application/vnd.github.raw"`.
 2. If AGENTS.md is absent (404) or has no section `## Flow`, do the part "No flow section". Then stop.
@@ -29,6 +28,7 @@ Do not build the change. Do not start a session.
 - The first line is `Review: yes` or `Review: no`. The flow text gives the cases for `yes`. Give the reason.
 - `## Outcome` tells what is different after the change.
 - `## Done means` is a list with check boxes. A session can examine each item.
+- `## Acceptance tests` gives one to three cases, or "None" and the reason. Write more only for a separate requirement or risk. Each case gives the input or the condition, and the expected result. It supports an item in "Done means".
 - `## Not now` gives the work that the change does not contain.
 - The text obeys the language rules of the repository.
 
