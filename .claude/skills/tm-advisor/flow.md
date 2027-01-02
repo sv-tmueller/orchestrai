@@ -65,6 +65,14 @@
 - Thomas starts each session. No session starts a session. He selects the tool, the model and the effort.
 - A session that ends its part tells Thomas the pull request, the commit, the next role and its task.
 
+### Exception for `tm-persistent` only
+
+- Thomas starts `tm-persistent` himself in Persistent mode. Before work starts, he approves the outcome, scope, limits and stop conditions of the project plan.
+- For changes in that plan only, the plan approval replaces separate approval of each issue and its acceptance tests.
+- Only the plan session adds the label `ready`. The rules for a change to an issue with that label still apply.
+- Only `tm-persistent` can start the role sessions for the plan in place of Thomas. Each review starts in a new session without developer notes.
+- Stop before work outside the approved scope. If a rule calls for input from Thomas, stop. All other rules apply.
+
 ### Review
 
 - The sensitive areas are permissions, authentication, confirmations, external writes and data safety. Rule text that changes permissions is in a sensitive area.

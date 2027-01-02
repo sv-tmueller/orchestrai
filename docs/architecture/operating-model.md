@@ -31,6 +31,7 @@ A test compares the two texts.
 - `tm-advisor` makes one issue from an idea of Thomas. It adds the label `ready` after his approval.
 - `tm-developer` starts the developer role for one issue.
 - `tm-reviewer` starts the reviewer role for one issue.
+- `tm-persistent` uses the exception in [the flow](../../AGENTS.md#flow) for issue approval and session starts under an approved project plan.
 - `tm-repo-guard` examines the branch protection. After a confirmation, it can set the protection.
 - `tm-grill-me` asks questions to make a proposal clear.
 - `tm-security-audit` gives security guidance. It does an audit only when Thomas tells it to do that.
