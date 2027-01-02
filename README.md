@@ -1,7 +1,7 @@
 # OrchestrAI
 
 OrchestrAI is the personal plugin of Thomas for his own repositories.
-It gives six skills to Claude Code and Codex.
+It gives six skills to Claude Code and Codex. A seventh skill is for Codex only.
 GitHub holds all work. One change has one issue, one branch and one pull request to `main`.
 Each repository has its rules in its AGENTS.md. [AGENTS.md](AGENTS.md) has the rules of this repository.
 
@@ -25,7 +25,7 @@ Then add the flow to each repository. The [setup guide](NEW-PROJECT-SETUP.md) gi
 
 ## Use the flow
 
-Thomas starts each session. He uses a new session for each role.
+In the manual flow, Thomas starts each session. He uses a new session for each role.
 
 1. **Plan:** start `tm-advisor` with an idea. It asks questions and shows the text of one issue.
 2. **Approve:** Thomas approves the text. Then the issue gets the label `ready`.
@@ -47,6 +47,11 @@ The section "Flow" in AGENTS.md has the full rules.
 - `tm-reviewer` starts the reviewer role for one issue. Use a new session.
   In Claude Code, type `/orchestrai:tm-reviewer <issue number>`.
   In Codex, select `orchestrai:tm-reviewer` and give the issue number.
+- `tm-persistent` is for Codex only. Persistent mode is necessary.
+  Approve the outcome, scope, limits and stop conditions of the project plan.
+  Activate Persistent mode yourself. Then select `orchestrai:tm-persistent` from the `$` list and give the approved plan.
+  The session starts the roles for that plan without separate approval of each issue.
+  The repository must have the exception for `tm-persistent` in the section "Flow" of AGENTS.md.
 - `tm-repo-guard` shows the branch protection of each repository. After a confirmation, it writes the protection of one repository.
   The guard is the branch protection on GitHub and nothing else.
 - `tm-grill-me` asks questions to make a proposal clear.

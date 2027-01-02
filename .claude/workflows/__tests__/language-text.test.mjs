@@ -11,6 +11,7 @@ const FILES = [
   '.claude/skills/tm-advisor/SKILL.md',
   '.claude/skills/tm-advisor/flow.md',
   '.claude/skills/tm-developer/SKILL.md',
+  '.claude/skills/tm-persistent/SKILL.md',
   '.claude/skills/tm-repo-guard/SKILL.md',
   '.claude/skills/tm-reviewer/SKILL.md',
   '.claude/skills/tm-security-audit/SKILL.md',

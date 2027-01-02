@@ -44,6 +44,19 @@ test('the section Flow is the same as the flow text of the plugin', () => {
   assert.equal(section[0].trim(), flow.trim())
 })
 
+test('only tm-persistent has an exception to issue approval and session starts', () => {
+  const flow = agents.split('## Flow\n')[1].split('\n## ')[0]
+  assert.match(flow, /Thomas approves the issue text\./)
+  assert.match(flow, /Thomas starts each session\. No session starts a session\./)
+  const exception = flow.split('### Exception for `tm-persistent` only\n')[1]?.split('\n### ')[0]
+  assert.ok(exception, 'no exception for tm-persistent')
+  assert.match(exception, /Thomas starts `tm-persistent`/)
+  assert.match(exception, /plan approval replaces .*approval of each issue/)
+  assert.match(exception, /Only the plan session adds the label `ready`/)
+  assert.match(exception, /Only `tm-persistent` can start .*role sessions/)
+  assert.match(exception, /All other rules apply/)
+})
+
 test('AGENTS.md names no vendor, no model and no agent tool', () => {
   // A path in inline code can contain such a name.
   const names = agents.replace(/`[^`\n]*`/g, '')
@@ -99,12 +112,12 @@ test('the local milestone engine is gone', () => {
   ]) assert.ok(!existsSync(join(root, path)), path)
 })
 
-test('the plugin tree contains only the six skills', () => {
+test('the plugin tree contains only the seven skills', () => {
   const skills = join(root, '.claude', 'skills')
   const names = readdirSync(skills, { withFileTypes: true })
     .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
   assert.deepEqual(names, [
-    'tm-advisor', 'tm-developer', 'tm-grill-me', 'tm-repo-guard', 'tm-reviewer', 'tm-security-audit',
+    'tm-advisor', 'tm-developer', 'tm-grill-me', 'tm-persistent', 'tm-repo-guard', 'tm-reviewer', 'tm-security-audit',
   ])
   for (const name of names) {
     assert.ok(existsSync(join(skills, name, 'SKILL.md')), name)
@@ -194,22 +207,30 @@ test('both manifests advertise the same local plugin', () => {
     assert.match(description, /local/i)
     assert.doesNotMatch(description, /role agents|orchestrator team/i)
   }
-  for (const { description } of [market.plugins[0], plugin]) assert.match(description, /^Six skills /)
+  for (const { description } of [market.plugins[0], plugin]) assert.match(description, /^Seven skills /)
 })
 
-test('README names the six skills, both advisor commands and the usage reader', () => {
+test('README names the seven skills, both advisor commands and the usage reader', () => {
   for (const text of [
     '/orchestrai:tm-advisor <idea>', '`tm-advisor`', '`tm-developer`', '`tm-reviewer`', '`tm-repo-guard`',
-    '`tm-grill-me`', '`tm-security-audit`', '.claude/tools/token-usage.mjs', '--session',
+    '`tm-grill-me`', '`tm-persistent`', '`tm-security-audit`', '.claude/tools/token-usage.mjs', '--session',
   ]) assert.ok(readme.includes(text), text)
   assert.match(readme, /Codex[^.]*`orchestrai:tm-advisor`/)
 })
 
-test('the operating model lists the six skills and not the old flow', () => {
+test('README specifies the host and mode of tm-persistent', () => {
+  const entry = readme.split('\n- `tm-persistent`')[1]?.split('\n- ')[0]
+  assert.ok(entry, 'no tm-persistent entry')
+  assert.match(entry, /is for Codex\b/)
+  assert.match(entry, /Persistent mode is necessary/)
+  assert.match(entry, /`orchestrai:tm-persistent`/)
+})
+
+test('the operating model lists the seven skills and not the old flow', () => {
   const model = readFileSync(join(root, 'docs', 'architecture', 'operating-model.md'), 'utf8')
   const list = model.split('\n## Skills\n')[1].split('\n## ')[0]
   assert.deepEqual([...list.matchAll(/^- `(tm-[a-z-]+)`/gm)].map((match) => match[1]).sort(), [
-    'tm-advisor', 'tm-developer', 'tm-grill-me', 'tm-repo-guard', 'tm-reviewer', 'tm-security-audit',
+    'tm-advisor', 'tm-developer', 'tm-grill-me', 'tm-persistent', 'tm-repo-guard', 'tm-reviewer', 'tm-security-audit',
   ])
   assert.doesNotMatch(model, /old milestone flow/i)
 })
